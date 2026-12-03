@@ -1,0 +1,8 @@
+monitor.db
+*.csv
+*.json
+.env
+__pycache__/
+local-test.env
+dummy.db
+.venv/

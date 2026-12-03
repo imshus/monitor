@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block body %}<p><a href="{{ url_for('home') }}">&larr; All campaigns</a></p>
+{% macro dl(href, title) %}<a class="icon" href="{{ href }}" title="{{ title }}" aria-label="{{ title }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg></a>{% endmacro %}
+<div class="titlebar"><div><h1>{{ c.name }}</h1><small>Sent {{ c.start|ist }} IST</small></div>{{ dl(url_for('campaign_export', cid=c.id), 'Download all data (CSV)') }}</div>
+{% if session.role=='admin' %}<p><a href="{{ url_for('edit', cid=c.id) }}">Edit / upload files</a></p>{% endif %}
+{% set metrics = [('Total','audience',c.audience),('Sent','sent',c.sent),('Delivered','delivered',c.delivered),('Read','read',c.read_count),('Clicked','clicked',c.clicked)] %}
+<section class="card usearch"><input type="search" id="us" class="find" placeholder="Search a number in this campaign" inputmode="numeric" autocomplete="off"><div id="usr"></div></section>
+<section class="card">
+{% for label, kind, v in metrics %}<details class="drop"><summary class="row"><span>{{ label }}</span><div class="track">{% if v is not none and c.audience %}<i style="width:{{ [v*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ v|n }}</b><small>{{ v|pct(c.audience) }}</small></summary>
+{% if c.lists.get(kind) %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
+{% for p in c.lists[kind] %}<tr><td>{{ loop.index }}</td><td>{{ p }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted">No list uploaded for {{ label }}.</p>{% endif %}</details>{% endfor %}
+<details class="drop"><summary class="row hero"><span>Signup</span><div class="track">{% if c.signup is not none and c.audience %}<i style="width:{{ [c.signup*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ c.signup|n }}</b><small>{{ c.signup|pct(c.audience) }}</small></summary>
+{% if c.partial_till %}<p class="flash">Signup data only till {{ c.partial_till|ist }} IST.</p>{% endif %}
+{% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>{% elif not c.signup_list %}<p class="muted">No signups yet.</p>{% else %}
+<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th></tr></thead><tbody>
+{% for s in c.signup_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
+<p class="muted">% of total. Tap a row to see the list.</p></section>
+
+<section class="card" id="compare"><h2>Compare</h2>
+<form method="get" action="#compare" class="calc">
+<select name="a" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==a }}>{{ l }}</option>{% endfor %}</select><span>&minus;</span>
+<select name="b" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==b }}>{{ l }}</option>{% endfor %}</select>
+<span>=</span><b>{{ cmp.count|n }}</b><noscript><button class="ghost">Go</button></noscript></form>
+{% if cmp.rows is none %}<p class="muted">Number list not uploaded for one of these, so only the count is shown.</p>
+{% else %}<div class="sheethead"><span class="muted">{{ cmp.rows|length }} numbers in {{ choices[a] }} but not in {{ choices[b] }}</span>
+{% if cmp.rows %}{{ dl(url_for('compare_export', cid=c.id, a=a, b=b), 'Download this list (CSV)') }}{% endif %}</div>
+{% if cmp.rows %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
+{% for r in cmp.rows %}<tr><td>{{ loop.index }}</td><td>{{ r.phone }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}
+</section><script>document.querySelectorAll('.sheet').forEach(sh=>{const rows=[...sh.querySelectorAll('tbody tr')];if(rows.length<2)return;
+const box=document.createElement('input');box.type='search';box.className='find';box.placeholder='Search number';box.inputMode='numeric';
+const note=document.createElement('small');note.className='muted';sh.before(box,note);
+box.oninput=()=>{const q=box.value.replace(/\D/g,'');let n=0;rows.forEach(r=>{const hit=!q||[...r.cells].slice(1).some(td=>td.textContent.replace(/\D/g,'').includes(q));r.hidden=!hit;n+=hit});note.textContent=q?n+' found':''};});</script>
+<script>(()=>{const lists=[];document.querySelectorAll('section.card:not(#compare):not(.usearch) details.drop').forEach(d=>{const name=d.querySelector('summary span').textContent.trim();
+const set=new Set();d.querySelectorAll('tbody td').forEach(td=>{const t=td.textContent.trim();if(/^\d{10}$/.test(t))set.add(t)});lists.push([name,set])});
+const all=new Set();lists.forEach(([,s])=>s.forEach(p=>all.add(p)));const box=document.getElementById('us'),out=document.getElementById('usr');
+box.oninput=()=>{const q=box.value.replace(/\D/g,'');out.innerHTML='';if(q.length<3){if(q)out.textContent='Type at least 3 digits';return}
+const hits=[...all].filter(p=>p.includes(q));const head=document.createElement('small');head.className='muted';head.textContent=hits.length?hits.length+' found'+(hits.length>20?', showing 20':''):'Not in any list of this campaign';out.append(head);
+hits.slice(0,20).forEach(p=>{const row=document.createElement('div');row.className='hit';const b=document.createElement('b');b.textContent=p;row.append(b);
+lists.forEach(([n,s])=>{const c=document.createElement('span');c.className='chip'+(s.has(p)?' yes':'');c.textContent=(s.has(p)?'✓ ':'✗ ')+n;row.append(c)});out.append(row)})}})();</script>
+{% endblock %}

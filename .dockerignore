@@ -1,0 +1,10 @@
+monitor.db
+*.csv
+*.json
+.env
+__pycache__/
+local-test.env
+*.db
+.venv/
+*.ps1
+*.md

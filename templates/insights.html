@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}<h1>Insights</h1>
+{% if not camps %}<p class="card">No campaigns yet.</p>{% else %}
+<section class="card"><h2>Campaign comparison</h2>
+<div class="sheet wide"><table><thead><tr><th>Campaign</th><th>Total</th><th>Delivered %</th><th>Read %</th><th>Clicked %</th><th>Signup %</th><th>Signups</th></tr></thead><tbody>
+{% for c in camps %}<tr><td><a href="{{ url_for('campaign', cid=c.id) }}">{{ c.name }}</a></td><td>{{ c.audience|n }}</td>
+{% for v, key in [(c.delivered,'delivered'),(c.read_count,'read_count'),(c.clicked,'clicked'),(c.signup,'signup')] %}<td{% if best[key] == c.id %} class="best"{% endif %}>{{ v|pct(c.audience) or 'Not available' }}</td>{% endfor %}
+<td>{{ c.signup|n }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted">All % are of Total. Green = highest in that column.</p></section>
+<section class="card"><h2>How soon people signed up</h2>
+<div class="sheet wide"><table><thead><tr><th>Campaign</th>{% for l in buckets %}<th>{{ l }}</th>{% endfor %}</tr></thead><tbody>
+{% for c in camps %}<tr><td>{{ c.name }}</td>{% if c.delay is none %}<td colspan="{{ buckets|length }}">Not available</td>{% else %}{% for n in c.delay %}<td>{{ n }}</td>{% endfor %}{% endif %}</tr>{% endfor %}
+{% if total is not none %}<tr class="sum"><td>All campaigns</td>{% for n in total %}<td>{{ n }}</td>{% endfor %}</tr>{% endif %}</tbody></table></div>
+<p class="muted">Time from campaign send to account creation. Counting stops when the next campaign is sent, so older campaigns can show fewer late signups.</p></section>
+{% endif %}{% endblock %}

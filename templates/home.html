@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}<div class="titlebar"><h1>Campaigns</h1><span class="now" id="now"></span></div>
+{% if not camps %}<p class="card">No campaigns yet.</p>{% else %}
+{% for c in camps %}<section class="card camp">
+<a class="cname" href="{{ url_for('campaign', cid=c.id) }}">{{ c.name }}</a><small>{{ c.start|ist }}</small>
+{% for label, v in [('Total',c.audience),('Sent',c.sent),('Delivered',c.delivered),('Read',c.read_count),('Clicked',c.clicked)] %}
+<div class="kv"><span>{{ label }}</span><b>{{ v|n }}</b></div>{% endfor %}
+<details class="drop"><summary class="kv hero"><span>Signup</span><b>{{ c.signup|n }}</b></summary>
+{% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>
+{% elif not c.signup_list %}<p class="muted">No signups yet.</p>
+{% else %}<ul class="people">{% for s in c.signup_list %}<li><b>{{ s.business or s.person or 'No name' }}</b><span>{{ s.person }}</span>
+<a href="tel:+91{{ s.phone }}">{{ s.phone }}</a><small>{{ s.created|ist }}</small></li>{% endfor %}</ul>{% endif %}</details>
+</section>{% endfor %}{% endif %}
+<script>const n=document.getElementById('now');const f=()=>n.textContent=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});f();setInterval(f,30000);</script>
+{% endblock %}

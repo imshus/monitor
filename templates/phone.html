@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>MRPscan Monitor - phone preview</title>
+<script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"</script>
+<style>
+html,body{margin:0;height:100%;background:radial-gradient(circle at 50% 30%,#3a332b,#15120d);display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif}
+.phone{position:relative;width:390px;height:820px;border-radius:56px;background:#0b0a09;padding:12px;box-shadow:0 0 0 2px #2c2620,0 30px 80px rgba(0,0,0,.6)}
+.screen{position:relative;width:100%;height:100%;border-radius:44px;overflow:hidden;background:#fbf7f0}
+.status{position:absolute;top:0;left:0;right:0;height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 28px;font:600 14px Inter,system-ui;color:#15120d;z-index:2;background:#fbf7f0}
+.cam{position:absolute;top:14px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#000;z-index:3}
+iframe{position:absolute;top:44px;left:0;width:100%;height:calc(100% - 64px);border:0;background:#fbf7f0}
+.bar{position:absolute;bottom:8px;left:50%;width:120px;height:5px;margin-left:-60px;border-radius:9px;background:#6b6257;z-index:2}
+[data-theme=dark] .screen,[data-theme=dark] .status,[data-theme=dark] iframe{background:#141210;color:#f2ece1}
+</style></head><body>
+<div class="phone"><div class="screen"><div class="status"><span id="t">9:41</span><span>&#9679;&#9679;&#9679; &#9646;</span></div><div class="cam"></div>
+<iframe src="{{ url_for('home') }}" title="MRPscan Monitor"></iframe><div class="bar"></div></div></div>
+<script>const t=document.getElementById('t');const tick=()=>t.textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'');tick();setInterval(tick,30000);
+const ph=document.querySelector('.phone');const fit=()=>ph.style.transform=`scale(${Math.min(1,(innerHeight-24)/844,(innerWidth-24)/414)})`;fit();addEventListener('resize',fit);</script>
+</body></html>

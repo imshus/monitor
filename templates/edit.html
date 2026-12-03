@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}<h1>{{ 'Edit campaign' if cid else 'New campaign' }}</h1>
+<form method="post" enctype="multipart/form-data" class="card"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="grid"><label>Campaign name<input name="name" required value="{{ form.name or '' }}" placeholder="18 Nov (2.6K)"></label>
+<label>Sent date and time (IST)<input type="datetime-local" name="sent_at" required value="{{ form.sent_at or '' }}"></label></div>
+<h2>AiSensy CSV files</h2>
+<div class="dropzone" id="dz"><b>Drag &amp; drop all CSV files here</b><span class="muted">or tap to choose. Files are matched by name: total, sent, delivered, read, clicked, failed.</span>
+<input type="file" id="dzpick" accept=".csv" multiple style="display:none"></div>
+<p class="muted" id="dzmsg"></p>
+<div class="grid">{% for k in lists %}<label class="slot" data-k="{{ k }}">{{ 'Total' if k=='audience' else k|capitalize }} list<input type="file" name="file_{{ k }}" accept=".csv"><small class="got"></small></label>{% endfor %}</div>
+<p class="muted">Counts come from the CSV files. The total list is needed to match signups. A new file replaces the old one.</p>
+<details class="manual"><summary>Enter numbers by hand (optional)</summary><p class="muted">Only used when that CSV is not uploaded. The CSV count always wins.</p>
+<div class="grid">{% for f, label in [('audience','Total'),('sent','Sent'),('delivered','Delivered'),('read_count','Read'),('clicked','Clicked (people)'),('failed','Failed')] %}
+<label>{{ label }}<input inputmode="numeric" name="{{ f }}" value="{{ form.get(f) if form.get(f) is not none else '' }}"></label>{% endfor %}</div></details>
+
+<script>
+(()=>{const dz=document.getElementById('dz'),pick=document.getElementById('dzpick'),msg=document.getElementById('dzmsg');
+const keys=[['audience',/total|audience|all/i],['delivered',/deliver/i],['failed',/fail/i],['clicked',/click/i],['read',/read/i],['sent',/sent/i]];
+const slot=k=>document.querySelector(`.slot[data-k="${k}"]`);
+const put=(k,f)=>{const dt=new DataTransfer();dt.items.add(f);const s=slot(k);s.querySelector('input').files=dt.files;s.querySelector('.got').textContent='✓ '+f.name;s.classList.add('ok')};
+const take=files=>{const miss=[];for(const f of files){if(!/\.csv$/i.test(f.name)){miss.push(f.name+' (not CSV)');continue}
+ const m=keys.find(([,re])=>re.test(f.name));m?put(m[0],f):miss.push(f.name)}
+ msg.textContent=miss.length?'Could not match: '+miss.join(', ')+'. Drop these on the right box below.':'All files matched. Check the boxes below, then Save.'};
+dz.onclick=()=>pick.click();pick.onchange=()=>take(pick.files);
+['dragenter','dragover'].forEach(e=>dz.addEventListener(e,ev=>{ev.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(e=>dz.addEventListener(e,()=>dz.classList.remove('over')));
+dz.addEventListener('drop',ev=>{ev.preventDefault();take(ev.dataTransfer.files)});
+document.querySelectorAll('.slot input').forEach(i=>i.onchange=()=>{const s=i.closest('.slot');s.querySelector('.got').textContent=i.files[0]?'✓ '+i.files[0].name:'';s.classList.toggle('ok',!!i.files[0])});})();
+</script>
+<button class="btn">Save</button></form>
+{% if cid %}<form method="post" action="{{ url_for('delete', cid=cid) }}" class="card"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<label class="check"><input type="checkbox" name="confirm" value="yes"> Yes, permanently delete this campaign and its files</label><button class="ghost">Delete</button></form>{% endif %}{% endblock %}
