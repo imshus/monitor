@@ -26,13 +26,28 @@ pm2 restarts the app if it crashes and keeps it running after you close the term
 
 After a Windows restart run `pm2 resurrect`. pm2 cannot start itself at boot on Windows; for that use
 the `pm2-installer` project, which runs pm2 as a Windows service.
-This is for this computer only. On the server use Docker (below).
+This is for this computer only. On the server use Docker or the server pm2 config (below).
 
 ## Deploy (developer)
 - Build the Dockerfile. Serve only over HTTPS.
 - Mount a persistent disk at /data, or campaign data is lost on redeploy. Back it up.
 - Set the variables from .env.example as server secrets. Do not commit them.
 - Keep one worker (login rate limit and cache are in memory).
+- Add the server's public IP to MongoDB Atlas Network Access, or every Signup shows "Not available".
+
+### Deploy with pm2 instead of Docker (Linux server behind nginx + HTTPS)
+Use `ecosystem.server.config.js`, not `ecosystem.config.js` (that one is for Windows) or `run_local.py`.
+It reads only `.env`, always switches `LOCAL_HTTP` and `LOCAL_NO_AUTH` off, and runs gunicorn on 127.0.0.1:8000.
+Do not copy `local-test.env` to the server.
+
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    # .env: SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD, MONGO_URI, MONGO_DB, MONGO_COLLECTION, DB_PATH
+    pm2 delete mrpscan-monitor          # only if an old copy is running
+    pm2 start ecosystem.server.config.js
+    pm2 save && pm2 startup             # start again after a server reboot
+
+After changing `.env`, run `pm2 delete mrpscan-monitor && pm2 start ecosystem.server.config.js && pm2 save`.
+A plain `pm2 restart` keeps the old settings.
 
 ## MongoDB user (important)
 `business_users` also holds password and MPIN data. Do not give this app an admin or whole-database user.
