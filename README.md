@@ -37,7 +37,8 @@ This is for this computer only. On the server use Docker or the server pm2 confi
 
 ### Deploy with pm2 instead of Docker (Linux server behind nginx + HTTPS)
 Use `ecosystem.server.config.js`, not `ecosystem.config.js` (that one is for Windows) or `run_local.py`.
-It reads only `.env`, always switches `LOCAL_HTTP` and `LOCAL_NO_AUTH` off, and runs gunicorn on 127.0.0.1:8000.
+It reads only `.env`, always switches `LOCAL_HTTP` and `LOCAL_NO_AUTH` off, and runs gunicorn on 127.0.0.1:7000
+(the port nginx uses for monitor.mrpscan.com). Set `PORT=` in `.env` to use another port.
 Do not copy `local-test.env` to the server.
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
