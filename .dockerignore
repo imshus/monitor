@@ -8,3 +8,4 @@ local-test.env
 .venv/
 *.ps1
 *.md
+backups/

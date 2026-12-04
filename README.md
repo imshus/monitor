@@ -41,6 +41,12 @@ It reads only `.env`, always switches `LOCAL_HTTP` and `LOCAL_NO_AUTH` off, and 
 (the port nginx uses for monitor.mrpscan.com). Set `PORT=` in `.env` to use another port.
 Do not copy `local-test.env` to the server.
 
+Easiest: from the app folder run `git pull && bash server-deploy.sh`. It finds the app on that port, backs up its
+database and `.env` into `backups/`, keeps the same database, installs `.venv`, checks the settings and MongoDB,
+switches to this config, and puts the old app back if the new one does not answer. Run it again after every pull.
+
+By hand:
+
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
     # .env: SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD, MONGO_URI, MONGO_DB, MONGO_COLLECTION, DB_PATH
     pm2 delete mrpscan-monitor          # only if an old copy is running
