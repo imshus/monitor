@@ -1,13 +1,9 @@
-"""MRPscan campaign monitor. Campaign data: local SQLite. Uploaded CSV data: Redis (removed after 30 days)
-when REDIS_URL is set, else SQLite. Signups: MongoDB, read only."""
+"""MRPscan campaign monitor. Campaign data: local SQLite; uploaded CSV number lists are deleted 30 days after
+upload (counts stay). Signups: MongoDB, read only."""
 import csv, hmac, io, json, os, re, secrets, sqlite3, threading, time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
-try:
-    from redis import Redis, RedisError
-except ImportError:  # only needed when REDIS_URL is set
-    Redis, RedisError = None, None
 
 IST = timezone(timedelta(hours=5, minutes=30))
 NUMS = ["audience", "sent", "delivered", "read_count", "clicked", "failed", "play", "appstore"]
@@ -64,31 +60,17 @@ CREATE TABLE IF NOT EXISTS list_meta(campaign_id INTEGER, kind TEXT, count INTEG
   PRIMARY KEY(campaign_id,kind));
 CREATE TABLE IF NOT EXISTS signup_saved(campaign_id INTEGER PRIMARY KEY, count INTEGER, saved TEXT);
 """
-# With Redis, every uploaded CSV is removed by Redis itself this many days after upload.
-# SQLite keeps each list's count and upload time (list_meta) and the last Signup count (signup_saved), so counts stay.
+# Uploaded number lists (and a signup file) are deleted this many days after upload.
+# list_meta keeps each list's count and upload time and signup_saved the last Signup count, so the counts stay.
 LIST_DAYS = 30
-if os.environ.get("REDIS_URL") and Redis is None:
-    raise SystemExit("REDIS_URL is set but the redis package is missing: pip install -r requirements.txt")
-_redis = {"client": None, "moved": False, "tried": 0, "lock": threading.Lock()}
-app.jinja_env.globals["list_days"] = LIST_DAYS if os.environ.get("REDIS_URL") else None
+LABELS = {"audience": "Total", "sent": "Sent", "delivered": "Delivered", "read": "Read", "clicked": "Clicked",
+          "failed": "Failed"}
+app.jinja_env.globals.update(list_days=LIST_DAYS, labels=LABELS)
+_expired = {"at": 0, "lock": threading.Lock()}
 
 
-def redis_db():
-    """Redis client when REDIS_URL is set, else None (then CSV data stays in SQLite and is never removed)."""
-    url = os.environ.get("REDIS_URL")
-    if not url:
-        return None
-    if _redis["client"] is None:
-        _redis["client"] = Redis.from_url(url, socket_timeout=5, socket_connect_timeout=5, health_check_interval=30)
-    return _redis["client"]
-
-
-def rkey(*parts):
-    return "mrpscan-monitor:" + ":".join(str(p) for p in parts)
-
-
-def redis_failed(exc, what):
-    app.logger.error("Redis %s failed: %s", what, type(exc).__name__)  # never log the URL, it holds the password
+def now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def db():
@@ -96,104 +78,62 @@ def db():
         g.db = sqlite3.connect(DB_PATH)
         g.db.row_factory = sqlite3.Row
         g.db.executescript(SCHEMA)
-        move_to_redis(g.db)
+        if time.time() - _expired["at"] > 600:  # first request, then at most every 10 minutes; one thread at a time
+            with _expired["lock"]:
+                if time.time() - _expired["at"] > 600:
+                    if "uploaded" not in [c["name"] for c in g.db.execute("PRAGMA table_info(signup_meta)")]:
+                        g.db.execute("ALTER TABLE signup_meta ADD COLUMN uploaded TEXT")  # older databases
+                    delete_old_files(g.db)
+                    _expired["at"] = time.time()
     return g.db
 
 
+def delete_old_files(con):
+    """Delete number lists and the signup file LIST_DAYS days after upload. Counts in list_meta stay.
+    Data saved before upload times were kept gets its LIST_DAYS days from the first run of this."""
+    now = now_iso()
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=LIST_DAYS)).isoformat(timespec="seconds")
+    with con:
+        con.execute("""INSERT INTO list_meta SELECT n.campaign_id, n.kind, COUNT(*), ? FROM number n
+                       WHERE NOT EXISTS (SELECT 1 FROM list_meta m WHERE m.campaign_id=n.campaign_id AND m.kind=n.kind)
+                       GROUP BY n.campaign_id, n.kind""", (now,))
+        con.execute("""DELETE FROM number WHERE EXISTS (SELECT 1 FROM list_meta m WHERE m.campaign_id=number.campaign_id
+                       AND m.kind=number.kind AND m.uploaded < ?)""", (cutoff,))
+        con.execute("UPDATE signup_meta SET uploaded=? WHERE uploaded IS NULL", (now,))
+        if con.execute("SELECT 1 FROM signup_meta WHERE uploaded < ?", (cutoff,)).fetchone():
+            con.execute("DELETE FROM signup_import")
+            con.execute("DELETE FROM signup_meta")
+
+
 def save_lists(con, cid, uploads):
-    """Store uploaded number lists {kind: set}. Call inside 'with con:' so a Redis error also undoes the SQLite part."""
-    if not uploads:
-        return
-    r, now = redis_db(), datetime.now(timezone.utc).isoformat()
-    if r is not None:
-        try:
-            pipe = r.pipeline()
-            for kind, phones in uploads.items():
-                pipe.set(rkey("list", cid, kind), "\n".join(sorted(phones)), ex=LIST_DAYS * 86400)
-            pipe.execute()
-        except RedisError as exc:
-            redis_failed(exc, "write")
-            raise ValueError("Could not save the CSV files to Redis, so nothing was saved. Try again.")
+    """Store uploaded number lists {kind: set}; a new list replaces the old one and starts its LIST_DAYS again."""
     for kind, phones in uploads.items():
         con.execute("DELETE FROM number WHERE campaign_id=? AND kind=?", (cid, kind))
-        if r is None:
-            con.executemany("INSERT INTO number VALUES(?,?,?)", [(cid, kind, p) for p in phones])
-        con.execute("INSERT OR REPLACE INTO list_meta VALUES(?,?,?,?)", (cid, kind, len(phones), now))
+        con.executemany("INSERT INTO number VALUES(?,?,?)", [(cid, kind, p) for p in phones])
+        con.execute("INSERT OR REPLACE INTO list_meta VALUES(?,?,?,?)", (cid, kind, len(phones), now_iso()))
 
 
 def save_signup_file(con, rows, as_of):
-    """Store an uploaded signup file (used only without MongoDB). Call inside 'with con:'."""
+    """Store an uploaded signup file (used only without MongoDB). It replaces the earlier one."""
     con.execute("DELETE FROM signup_import")
     con.execute("DELETE FROM signup_meta")
-    r = redis_db()
-    if r is not None:
-        data = {"as_of": as_of.isoformat(), "rows": [{**x, "created": x["created"].isoformat()} for x in rows]}
-        try:
-            r.set(rkey("signups"), json.dumps(data), ex=LIST_DAYS * 86400)
-        except RedisError as exc:
-            redis_failed(exc, "write")
-            raise ValueError("Could not save the file to Redis, so nothing was saved. Try again.")
-        return
-    con.execute("INSERT INTO signup_meta VALUES(?)", (as_of.isoformat(),))
+    con.execute("INSERT INTO signup_meta(as_of, uploaded) VALUES(?,?)", (as_of.isoformat(), now_iso()))
     con.executemany("INSERT OR REPLACE INTO signup_import VALUES(?,?,?,?,?)",
                     [(x["phone"], x["business"], x["person"], x["gst"], x["created"].isoformat()) for x in rows])
 
 
-def move_to_redis(con):
-    """Once REDIS_URL is set, CSV data saved in SQLite earlier moves to Redis. Its 30 days start from the move.
-    If Redis does not answer, it is tried again after 5 minutes."""
-    if redis_db() is None or _redis["moved"] or time.time() - _redis["tried"] < 300:
-        return
-    with _redis["lock"]:
-        if _redis["moved"]:
-            return
-        _redis["tried"] = time.time()
-        try:
-            old = {}
-            for row in con.execute("SELECT campaign_id, kind, phone FROM number"):
-                old.setdefault(row["campaign_id"], {}).setdefault(row["kind"], set()).add(row["phone"])
-            with con:
-                for cid, uploads in old.items():
-                    save_lists(con, cid, uploads)
-            rows = [{**dict(r), "created": to_utc(r["created"])} for r in con.execute("SELECT * FROM signup_import")]
-            meta = con.execute("SELECT as_of FROM signup_meta").fetchone()
-            if rows and meta:
-                with con:
-                    save_signup_file(con, rows, datetime.fromisoformat(meta["as_of"]))
-            _redis["moved"] = True
-        except ValueError:
-            pass  # Redis error, already logged; SQLite was left as it was
-
-
 def load_lists():
     """Returns (lists, info). lists: {campaign_id: {kind: set of numbers}} for lists that exist now.
-    info: {campaign_id: {kind: {count, uploaded, expires, state}}} for every uploaded list. state is "ok",
-    "removed" (Redis removed it after LIST_DAYS days) or "unreachable" (Redis did not answer)."""
+    info: {campaign_id: {kind: {count, uploaded, expires, state}}} for every uploaded list;
+    state is "ok", or "removed" once the list was deleted LIST_DAYS days after upload."""
     lists, info = {}, {}
     for row in db().execute("SELECT campaign_id, kind, phone FROM number"):
         lists.setdefault(row["campaign_id"], {}).setdefault(row["kind"], set()).add(row["phone"])
-    meta = db().execute("SELECT * FROM list_meta").fetchall()
-    in_redis = [m for m in meta if m["kind"] not in lists.get(m["campaign_id"], {})]
-    values, missing, r = [None] * len(in_redis), "removed", redis_db()
-    if r is None:
-        missing = "unreachable"
-    elif in_redis:
-        try:
-            values = r.mget([rkey("list", m["campaign_id"], m["kind"]) for m in in_redis])
-        except RedisError as exc:
-            redis_failed(exc, "read")
-            missing = "unreachable"
-    for m, value in zip(in_redis, values):
+    for m in db().execute("SELECT * FROM list_meta"):
         uploaded = datetime.fromisoformat(m["uploaded"])
-        if value is not None:
-            lists.setdefault(m["campaign_id"], {})[m["kind"]] = set(value.decode().split())
         info.setdefault(m["campaign_id"], {})[m["kind"]] = {
             "count": m["count"], "uploaded": uploaded, "expires": uploaded + timedelta(days=LIST_DAYS),
-            "state": "ok" if value is not None else missing}
-    for m in meta:  # lists kept in SQLite (no Redis) are never removed
-        if m["kind"] in lists.get(m["campaign_id"], {}) and m["kind"] not in info.get(m["campaign_id"], {}):
-            info.setdefault(m["campaign_id"], {})[m["kind"]] = {
-                "count": m["count"], "uploaded": datetime.fromisoformat(m["uploaded"]), "expires": None, "state": "ok"}
+            "state": "ok" if m["kind"] in lists.get(m["campaign_id"], {}) else "removed"}
     return lists, info
 
 
@@ -209,22 +149,213 @@ def phone10(value):
 
 
 def read_text(upload):
+    """File text, whatever Excel or AiSensy saved it as. Numbers are plain digits, so a wrong guess for other
+    characters (names) does not matter."""
     raw = upload.read()
+    if not raw.strip():
+        raise ValueError(f"{upload.filename}: the file is empty")
+    if raw[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0"):
+        raise ValueError(f"{upload.filename}: this is an Excel file, not CSV. In Excel use File > Save As > "
+                         "'CSV UTF-8', then upload that file")
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16")
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise ValueError(f"{upload.filename}: file must be a UTF-8 CSV (not Excel .xlsx)")
+        return raw.decode("cp1252", errors="replace")
 
 
-def parse_numbers(upload):
-    reader = csv.DictReader(io.StringIO(read_text(upload)))
-    cols = [c for c in (reader.fieldnames or []) if c and re.search("mobile|phone|number", c, re.I)]
-    if not cols:
-        raise ValueError(f"{upload.filename}: no 'Mobile Number' or 'phone' column")
-    found = {p for p in (phone10(r[cols[0]]) for r in reader) if p}
-    if not found:
-        raise ValueError(f"{upload.filename}: no valid numbers (was it re-saved by Excel as 9.19E+11?)")
-    return found
+def csv_rows(text):
+    """Rows of a CSV saved with , ; tab or | between columns. Blank rows are dropped."""
+    try:
+        dialect = csv.Sniffer().sniff(text[:5000], delimiters=",;\t|")
+    except csv.Error:
+        dialect = csv.excel
+    return [r for r in csv.reader(io.StringIO(text), dialect) if any(c.strip() for c in r)]
+
+
+PHONE_HEADER = re.compile(r"mobile|phone|number|contact|whatsapp|msisdn", re.I)
+LOOKS_LIKE_PHONE = re.compile(r"\+?[\d\s\-().]{10,20}")
+EXCEL_E = re.compile(r"\d(\.\d+)?E\+?\d+", re.I)
+
+
+def as_phone(cell):
+    """10-digit number from a phone-looking cell (+91 98140 12345, 919814012345, 09814012345), else None.
+    Dates and long IDs are not taken for phone numbers."""
+    cell = (cell or "").strip()
+    digits = re.sub(r"\D", "", cell)
+    return digits[-10:] if LOOKS_LIKE_PHONE.fullmatch(cell) and 10 <= len(digits) <= 13 else None
+
+
+def phone_column(rows, filename):
+    """Index of the column holding the most phone numbers (a header like 'Mobile Number' wins a tie),
+    so other columns and a missing header do not matter."""
+    best, best_key = None, (0, False)
+    for i in range(max(len(r) for r in rows)):
+        hits = sum(1 for r in rows if i < len(r) and as_phone(r[i]))
+        key = (hits, bool(i < len(rows[0]) and PHONE_HEADER.search(rows[0][i])))
+        if hits and key > best_key:
+            best, best_key = i, key
+    if best is None:
+        if any(EXCEL_E.fullmatch(c.strip()) for r in rows for c in r):
+            raise ValueError(f"{filename}: Excel has changed the numbers to the 9.19E+11 form, so they are lost. "
+                             "Download the file from AiSensy again and upload it without opening it in Excel")
+        cols = ", ".join(c.strip() for c in rows[0][:8] if c.strip()) or "none"
+        raise ValueError(f"{filename}: no phone numbers found. Columns in the file: {cols}")
+    return best
+
+
+# One campaign report gives every list. A status column (Sent / Delivered / Read / Failed ...) and columns named
+# after a step (Sent At, Delivered At, Read At, Clicked, Failure Reason ...) say which lists a number belongs to.
+STATUS_HEADER = re.compile(r"status|state", re.I)
+STEP_HEADERS = [("failed", r"fail|error|undeliver"), ("clicked", r"click"), ("read", r"\bread\b|seen"),
+                ("delivered", r"deliver"), ("sent", r"\bsent\b|submitted")]
+STATUS_WORDS = [("failed", r"fail|undeliver|error|reject|block|invalid|expire"), ("clicked", r"click"),
+                ("read", r"\bread\b|seen"), ("delivered", r"deliver"), ("sent", r"\bsent\b|submit|accept|success")]
+IMPLIES = {"clicked": ("delivered", "sent"), "read": ("delivered", "sent"), "delivered": ("sent",)}
+EMPTY_WORDS = {"", "0", "no", "false", "n", "-", "--", "na", "n/a", "null", "none", "nil", "nan", "pending"}
+
+
+def parse_report(upload):
+    """Every list of a campaign from one AiSensy report CSV. Total is every valid number. The other lists come
+    from the status and step columns; a list the file has no column for is left out (not shown as zero).
+    A file with only numbers gives the Total list."""
+    rows = csv_rows(read_text(upload))
+    if not rows:
+        raise ValueError(f"{upload.filename}: the file is empty")
+    p = phone_column(rows, upload.filename)
+    has_header = not (p < len(rows[0]) and as_phone(rows[0][p]))
+    names = [h.strip() for h in rows[0]] if has_header else []
+    data = rows[1:] if has_header else rows
+    status_cols = [i for i, h in enumerate(names) if i != p and STATUS_HEADER.search(h)]
+    step_cols = {}
+    for i, h in enumerate(names):
+        if i != p and i not in status_cols:
+            kind = next((k for k, pattern in STEP_HEADERS if re.search(pattern, h, re.I)), None)
+            if kind:
+                step_cols.setdefault(kind, []).append(i)
+    cell = lambda r, i: r[i].strip() if i < len(r) else ""
+    lists = {k: set() for k in LISTS}
+    skipped, unknown, clicked_in_status = 0, set(), False
+    for r in data:
+        phone = as_phone(cell(r, p))
+        if not phone:
+            skipped += 1
+            continue
+        lists["audience"].add(phone)
+        steps = set()
+        for i in status_cols:
+            value = cell(r, i)
+            kind = next((k for k, pattern in STATUS_WORDS if re.search(pattern, value, re.I)), None)
+            if kind:
+                steps.add(kind)
+                clicked_in_status |= kind == "clicked"
+            elif value.lower() not in EMPTY_WORDS:
+                unknown.add(value)
+        for kind, cols in step_cols.items():
+            if any(cell(r, i).lower() not in EMPTY_WORDS for i in cols):
+                steps.add(kind)
+        for kind in list(steps):
+            steps.update(IMPLIES.get(kind, ()))
+        for kind in steps:
+            lists[kind].add(phone)
+    if not lists["audience"]:
+        raise ValueError(f"{upload.filename}: no row has a valid phone number")
+    known = {"audience", *step_cols} | ({"sent", "delivered", "read", "failed"} if status_cols else set())
+    if clicked_in_status:
+        known.add("clicked")
+    return {"lists": {k: lists[k] for k in LISTS if k in known}, "rows": len(data), "skipped": skipped,
+            "used": [names[i] for i in [p, *status_cols, *(i for c in step_cols.values() for i in c)]] if names else [],
+            "unknown": sorted(unknown)[:5], "file": upload.filename}
+
+
+def many(n, word):
+    return f"{n:,} {word}" + ("" if n == 1 else "s")
+
+
+def describe_report(result):
+    """Lines for the user about a saved report."""
+    lists = result["lists"]
+    lines = [f"Saved from {result['file']}: " + " · ".join(f"{LABELS[k]} {len(lists[k]):,}" for k in LISTS if k in lists)]
+    extra = []
+    repeated = result["rows"] - result["skipped"] - len(lists["audience"])
+    if repeated:
+        extra.append(f"{many(repeated, 'number')} repeated")
+    if result["skipped"]:
+        extra.append(f"{many(result['skipped'], 'row')} without a valid number skipped")
+    if result["used"]:
+        extra.append("columns used: " + ", ".join(result["used"]))
+    if extra:
+        lines[0] += f" ({'; '.join(extra)})"
+    missing = [LABELS[k] for k in LISTS if k not in lists and k != "failed"]
+    if missing:
+        lines.append(f"Not in this file, so shown as Not available: {', '.join(missing)}.")
+    if result["unknown"]:
+        lines.append(f"Status values not understood (not counted): {', '.join(result['unknown'])}.")
+    return lines
+
+
+def read_report():
+    """The one campaign report CSV sent with the form. Returns (result or None, problem or None)."""
+    f = request.files.get("report")
+    if not f or not f.filename:
+        return None, None
+    try:
+        return parse_report(f), None
+    except ValueError as exc:
+        return None, f"File not saved. {exc}"
+
+
+def save_report(con, cid, result):
+    """A new report replaces all lists of the campaign; lists it has no column for are cleared."""
+    con.execute("DELETE FROM number WHERE campaign_id=?", (cid,))
+    con.execute("DELETE FROM list_meta WHERE campaign_id=?", (cid,))
+    save_lists(con, cid, result["lists"])
+
+
+SIGNUP_COLS = {"phone": r"^(phone|mobile)", "createdAt": r"^created", "businessName": r"business",
+               "fullName": r"full.?name|^name$", "gstNumber": r"gst"}
+
+
+def parse_signup_file(upload):
+    """Signup rows from a CSV or JSON export of business_users. Rows without a phone number or a readable
+    createdAt are skipped and counted. Returns (rows, skipped)."""
+    text = read_text(upload)
+    if text.lstrip().startswith("["):
+        try:
+            docs = json.loads(text)
+        except json.JSONDecodeError:
+            raise ValueError(f"{upload.filename}: the JSON in this file is broken")
+        docs = [d for d in docs if isinstance(d, dict)]
+    else:
+        rows = csv_rows(text)
+        docs = [dict(zip((h.strip() for h in rows[0]), r)) for r in rows[1:]] if rows else []
+    keys = {k for d in docs for k in d}
+    col = {name: next((k for k in sorted(keys) if re.search(p, k, re.I)), None) for name, p in SIGNUP_COLS.items()}
+    if not col["createdAt"]:
+        if col["phone"] or any(as_phone(str(v)) for d in docs[:20] for v in d.values()):
+            raise ValueError(f"{upload.filename} has phone numbers but no createdAt (sign-up time) column, so it is "
+                             "not a signup export. If it is an AiSensy list, upload it under 'Campaign report' above")
+        raise ValueError(f"{upload.filename}: needs phone and createdAt columns. "
+                         f"Columns in the file: {', '.join(sorted(keys)[:8]) or 'none'}")
+    if not col["phone"]:
+        raise ValueError(f"{upload.filename}: no phone column. Columns in the file: {', '.join(sorted(keys)[:8])}")
+    out, skipped = [], 0
+    for d in docs:
+        try:
+            row = {"phone": phone10(d.get(col["phone"])), "created": to_utc(d.get(col["createdAt"]))}
+        except (ValueError, KeyError, TypeError, OverflowError):
+            row = {"phone": None}
+        if not row["phone"]:
+            skipped += 1
+            continue
+        for key, name in (("business", "businessName"), ("person", "fullName"), ("gst", "gstNumber")):
+            row[key] = str(d.get(col[name]) or "").strip() if col[name] else ""
+        out.append(row)
+    if not out:
+        raise ValueError(f"{upload.filename}: no row has both a phone number and a readable createdAt "
+                         "(like 2026-12-07T09:56:00Z)")
+    return out, skipped
 
 
 def to_utc(value):
@@ -254,25 +385,12 @@ def load_signups(force=False):
     """Returns (rows or None, source note). None means unknown, never shown as zero."""
     uri = os.environ.get("MONGO_URI")
     if not uri:
-        r = redis_db()
-        if r is not None:
-            try:
-                raw = r.get(rkey("signups"))
-            except RedisError as exc:
-                redis_failed(exc, "read")
-                return None, "Redis connection failed"
-            if raw is None:
-                return None, f"no signup data (an uploaded file is removed after {LIST_DAYS} days)"
-            data = json.loads(raw)
-            rows, as_of = data["rows"], data["as_of"]
-        else:
-            rows = [dict(r) for r in db().execute("SELECT * FROM signup_import")]
-            meta = db().execute("SELECT as_of FROM signup_meta").fetchone()
-            if not rows or not meta:
-                return None, "no signup data yet"
-            as_of = meta["as_of"]
-        g.as_of = datetime.fromisoformat(as_of)
-        return [{**x, "created": to_utc(x["created"])} for x in rows], f"uploaded signup file, data till {fmt_ist(g.as_of)} IST"
+        rows = [{**dict(r), "created": to_utc(r["created"])} for r in db().execute("SELECT * FROM signup_import")]
+        meta = db().execute("SELECT as_of FROM signup_meta").fetchone()
+        if not rows or not meta:
+            return None, "no signup data yet"
+        g.as_of = datetime.fromisoformat(meta["as_of"])
+        return rows, f"uploaded signup file, data till {fmt_ist(g.as_of)} IST"
     if not force and _cache["rows"] is not None and time.time() - _cache["at"] < 300:
         return _cache["rows"], "MongoDB (refreshes every 5 minutes)"
     try:
@@ -300,7 +418,7 @@ def report():
     saved = {r["campaign_id"]: r for r in db().execute("SELECT * FROM signup_saved")}
     for i, c in enumerate(camps):
         lists, info = all_lists.get(c["id"], {}), all_info.get(c["id"], {})
-        # The uploaded CSV count wins (after Redis removes a list, the count saved at upload);
+        # The uploaded CSV count wins (once the list is deleted after LIST_DAYS days, the count saved at upload);
         # a typed number is only a fallback when no file was uploaded.
         for kind in LISTS:
             field = FIELD_OF.get(kind, kind)
@@ -314,8 +432,7 @@ def report():
         c["lists"] = {k: sorted(v) for k, v in lists.items()}
         c["list_info"] = info
         total_info = info.get("audience")
-        c["no_total"] = ("Not uploaded" if total_info is None else
-                         "List removed" if total_info["state"] == "removed" else "Redis error")
+        c["no_total"] = "Not uploaded" if total_info is None else "List removed"
         c["downloads"] = None if c["play"] is None or c["appstore"] is None else c["play"] + c["appstore"]
         c["signup_list"], c["signup"], c["signup_all"], c["signup_all_list"] = [], None, None, []
         c["partial_till"], c["signup_saved_at"] = None, None
@@ -335,11 +452,11 @@ def report():
                                           key=lambda s: s["created"])
                 c["signup"] = len(c["signup_list"])
                 if c["id"] not in saved or saved[c["id"]]["count"] != c["signup"]:
-                    with db() as con:  # kept for when Redis removes the Total list
+                    with db() as con:  # kept for when the Total list is deleted after LIST_DAYS days
                         con.execute("INSERT OR REPLACE INTO signup_saved VALUES(?,?,?)",
                                     (c["id"], c["signup"], datetime.now(timezone.utc).isoformat()))
         if c["signup"] is None and total_info is not None and "audience" not in lists and c["id"] in saved:
-            # The Total list is gone (removed after LIST_DAYS days, or Redis down): show the last Signup count.
+            # The Total list was deleted after LIST_DAYS days: show the last Signup count worked out with it.
             c["signup"] = saved[c["id"]]["count"]
             c["signup_saved_at"] = datetime.fromisoformat(saved[c["id"]]["saved"])
     return camps[::-1], source
@@ -508,8 +625,7 @@ def edit(cid=None):
                 if text and not re.fullmatch(r"\d{1,9}", text):
                     raise ValueError(f"{field}: enter a whole number or leave it blank")
                 values.append(int(text) if text else None)
-            uploads = {k: parse_numbers(f) for k in LISTS
-                       if (f := request.files.get("file_" + k)) and f.filename}
+            result, problem = read_report()
             cols = ["name", "sent_at", *NUMS]
             data = [name, sent_at.isoformat(), *values]
             with db() as con:
@@ -519,10 +635,12 @@ def edit(cid=None):
                 else:
                     new_id = con.execute(f"INSERT INTO campaign({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
                                          data).lastrowid
-                save_lists(con, new_id, uploads)
-            flash("Saved." + (f" CSV files are removed automatically after {LIST_DAYS} days; counts stay."
-                              if uploads and redis_db() is not None else ""))
-            return redirect(url_for("campaign", cid=new_id))
+                if result:
+                    save_report(con, new_id, result)
+            flash("Campaign saved.")
+            for line in (describe_report(result) if result else []) + ([problem] if problem else []):
+                flash(line)
+            return redirect(url_for("edit", cid=new_id) if problem else url_for("campaign", cid=new_id))
         except ValueError as exc:
             flash(str(exc))
     sent_local = datetime.fromisoformat(row["sent_at"]).astimezone(IST).strftime("%Y-%m-%dT%H:%M") if row else ""
@@ -530,7 +648,7 @@ def edit(cid=None):
     form["sent_at"] = sent_local
     if request.method == "POST":
         form.update(request.form)
-    return render_template("edit.html", form=form, cid=cid, lists=LISTS)
+    return render_template("edit.html", form=form, cid=cid)
 
 
 @app.post("/campaign/<int:cid>/delete")
@@ -543,40 +661,69 @@ def delete(cid):
         for table in ("number", "list_meta", "signup_saved"):
             con.execute(f"DELETE FROM {table} WHERE campaign_id=?", (cid,))
         con.execute("DELETE FROM campaign WHERE id=?", (cid,))
-    r = redis_db()
-    if r is not None:
-        try:
-            r.delete(*(rkey("list", cid, k) for k in LISTS))
-        except RedisError as exc:  # not shown any more; Redis removes them within LIST_DAYS days anyway
-            redis_failed(exc, "delete")
     flash("Campaign deleted.")
     return redirect(url_for("home"))
 
 
-@app.route("/signups", methods=["GET", "POST"])
+@app.route("/upload", methods=["GET", "POST"])
 @need("admin")
-def signups():
-    """Manual fallback used only while MONGO_URI is not configured."""
-    if request.method == "POST":
+def upload():
+    """Add CSV: one AiSensy report file for a campaign, and the signup file while MongoDB is not configured.
+    Every POST redirects back here, so a page refresh never uploads twice."""
+    camps = [{**dict(r), "start": datetime.fromisoformat(r["sent_at"])}
+             for r in db().execute("SELECT id, name, sent_at FROM campaign ORDER BY sent_at DESC, id DESC")]
+    chosen = request.values.get("cid", type=int)
+    chosen = chosen if any(c["id"] == chosen for c in camps) else (camps[0]["id"] if camps else None)
+    mongo = bool(os.environ.get("MONGO_URI"))
+    what = request.form.get("what")
+    if request.method == "POST" and what == "lists":
+        result, problem = read_report()
+        if not camps or request.form.get("cid", type=int) != chosen:
+            flash("Choose a campaign first.")
+        elif problem:
+            flash(problem)
+        elif not result:
+            flash("Choose the campaign report CSV file.")
+        else:
+            with db() as con:
+                save_report(con, chosen, result)
+            for line in describe_report(result):
+                flash(line)
+            return redirect(url_for("campaign", cid=chosen))
+        return redirect(url_for("upload", cid=chosen))
+    if request.method == "POST" and what == "signups":
         try:
-            upload = request.files.get("file")
-            if not upload or not upload.filename:
-                raise ValueError("Choose a file")
-            text = read_text(upload)
-            docs = json.loads(text) if text.lstrip().startswith("[") else list(csv.DictReader(io.StringIO(text)))
-            rows = [signup_row(d) for d in docs]
-            rows = [r for r in rows if r["phone"]]
-            if not rows:
-                raise ValueError("No rows with phone and createdAt")
-            as_of = datetime.fromisoformat(request.form["as_of"]).replace(tzinfo=IST).astimezone(timezone.utc)
+            if mongo:
+                raise ValueError("MongoDB is connected, so signups come from there and no file is needed.")
+            f = request.files.get("file")
+            if not f or not f.filename:
+                raise ValueError("Choose the signup file.")
+            try:
+                as_of = datetime.fromisoformat(request.form.get("as_of", "")).replace(tzinfo=IST).astimezone(timezone.utc)
+            except ValueError:
+                raise ValueError("Enter the date and time this export was taken.")
+            rows, skipped = parse_signup_file(f)
             with db() as con:
                 save_signup_file(con, rows, as_of)
-            flash(f"{len(rows)} signup records loaded." + (f" The file is removed automatically after {LIST_DAYS} days."
-                                                           if redis_db() is not None else ""))
+            flash(f"{many(len(rows), 'signup record')} loaded" + (f" ({many(skipped, 'row')} without a phone number "
+                  "or a readable createdAt skipped)" if skipped else "") + f". The file is deleted after {LIST_DAYS} days.")
             return redirect(url_for("home"))
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            flash(f"Could not load: {exc}")
-    return render_template("signups.html", mongo=bool(os.environ.get("MONGO_URI")))
+        except ValueError as exc:
+            flash(f"Signup file not loaded. {exc}")
+        return redirect(url_for("upload", cid=chosen))
+    return render_template("upload.html", camps=camps, chosen=chosen, mongo=mongo)
+
+
+@app.get("/signups")
+@need("admin")
+def signups():
+    return redirect(url_for("upload"))  # old address of the Add CSV page
+
+
+@app.errorhandler(413)
+def too_big(_):
+    flash("The files are too big: at most 15 MB in one upload. Upload fewer files at a time.")
+    return redirect(request.path)
 
 
 @app.get("/campaign/<int:cid>/export.csv")

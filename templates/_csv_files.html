@@ -1,0 +1,20 @@
+<div class="dropzone" id="dz"><b>Drag &amp; drop the campaign report CSV here</b><span class="muted">or tap to choose. One file from AiSensy for this campaign.</span></div>
+<label class="slot" id="slot">Campaign report (CSV)<input type="file" name="report" id="report" accept=".csv,text/csv"><small class="got"></small></label>
+<p class="muted" id="dzmsg"></p>
+<p class="muted">Total, Sent, Delivered, Read, Clicked and Failed are worked out from this one file: its phone number column,
+a status column (Sent / Delivered / Read / Failed) and columns like Sent At, Delivered At, Read At, Clicked or Failure Reason.
+A file with only phone numbers gives the Total list. A new report replaces the earlier one.
+Phone numbers are deleted {{ list_days }} days after upload; the counts stay.</p>
+<script>
+(()=>{const dz=document.getElementById('dz'),input=document.getElementById('report'),slot=document.getElementById('slot'),msg=document.getElementById('dzmsg');
+const show=()=>{const f=input.files[0];slot.querySelector('.got').textContent=f?'✓ '+f.name:'';slot.classList.toggle('ok',!!f)};
+const take=files=>{const list=[...files];if(!list.length)return;const f=list[0];
+ if(/\.xlsx?$/i.test(f.name)){msg.textContent=f.name+' is an Excel file. In Excel use File > Save As > CSV UTF-8, then upload that file.';return}
+ if(!/\.csv$/i.test(f.name)){msg.textContent=f.name+' is not a CSV file.';return}
+ const dt=new DataTransfer();dt.items.add(f);input.files=dt.files;show();
+ msg.textContent=list.length>1?'Only one file is needed: '+f.name+' was taken, the others were left out.':''};
+dz.onclick=()=>input.click();input.onchange=()=>{msg.textContent='';show()};
+['dragenter','dragover'].forEach(e=>dz.addEventListener(e,ev=>{ev.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(e=>dz.addEventListener(e,()=>dz.classList.remove('over')));
+dz.addEventListener('drop',ev=>{ev.preventDefault();take(ev.dataTransfer.files)});})();
+</script>

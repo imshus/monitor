@@ -48,7 +48,7 @@ switches to this config, and puts the old app back if the new one does not answe
 By hand:
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    # .env: SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD, MONGO_URI, MONGO_DB, MONGO_COLLECTION, DB_PATH, REDIS_URL
+    # .env: SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD, MONGO_URI, MONGO_DB, MONGO_COLLECTION, DB_PATH
     pm2 delete mrpscan-monitor          # only if an old copy is running
     pm2 start ecosystem.server.config.js
     pm2 save && pm2 startup             # start again after a server reboot
@@ -56,18 +56,28 @@ By hand:
 After changing `.env`, run `pm2 delete mrpscan-monitor && pm2 start ecosystem.server.config.js && pm2 save`.
 A plain `pm2 restart` keeps the old settings.
 
-## Redis: uploaded CSV files are removed after 30 days
-Set `REDIS_URL` in `.env` (for example an Upstash or Redis Cloud URL, `rediss://default:PASSWORD@HOST:6379`).
-Then every uploaded CSV (campaign lists and the signup file) is stored in Redis, and Redis removes it by itself
-30 days after upload. Uploading a file again starts its 30 days again.
-
-- SQLite keeps each list's count and upload time, and the last Signup count, so the numbers on the pages stay.
-  After removal the number lists and the signup names are gone; the page says "List removed after 30 days".
-- When `REDIS_URL` is first set, lists already in SQLite move to Redis on the first page load (their 30 days start
-  then) and are deleted from SQLite.
-- If Redis does not answer, pages still open with the saved counts, and uploads show an error and save nothing.
-- Without `REDIS_URL` the app keeps CSV data in SQLite and never removes it (as before).
-- Keep `REDIS_URL` secret: it holds the password. The customer numbers are stored with that Redis provider.
+## Add CSV and the 30-day delete
+- **Add CSV** (menu): choose a campaign and drop **one** AiSensy campaign report CSV. The same box is on Add campaign.
+  Every list is worked out from that file:
+  - Total: every valid phone number. The phone column is found by itself, so other columns, `;` or tab
+    separated files, a missing header, `+91` or a leading `0` do not matter.
+  - A status column (`Status`, `Message Status` ...): Sent / Delivered / Read / Failed (and Clicked if used).
+    Read counts as Delivered and Sent; Delivered counts as Sent.
+  - Step columns, by name: `Sent At`, `Delivered At`, `Read At`, `Clicked` / `Button Clicked`, `Failure Reason` /
+    `Error`. A cell that is empty, `0`, `No`, `false` or `-` means "not reached".
+  - A list the file has no column for is shown as Not available, never as zero. A file with only numbers gives Total.
+  - After upload a message lists every count, the columns used, repeated or skipped rows, and status words it did
+    not understand. A new report replaces all lists of that campaign.
+- Excel files (.xlsx) are refused with a hint to save as "CSV UTF-8". Numbers that Excel turned into `9.19E+11`
+  cannot be recovered; download the file from AiSensy again.
+- The signup file form is on the same page and shows only while `MONGO_URI` is empty. A file without a
+  `createdAt` column is refused with a message (it is probably an AiSensy list).
+- Number lists and the signup file are deleted 30 days after upload. A new upload of the same list starts its
+  30 days again. Each list's count and upload time, and the last Signup count, stay, so the page numbers stay;
+  the page then says "List deleted after 30 days". Lists from before this version get their 30 days from the
+  first start of this version.
+- nginx refuses uploads over 1 MB unless the monitor's server block has `client_max_body_size 16m;`.
+  `server-deploy.sh` warns when it is missing. The app itself takes up to 15 MB in one upload.
 
 ## MongoDB user (important)
 `business_users` also holds password and MPIN data. Do not give this app an admin or whole-database user.

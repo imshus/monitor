@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}<h1>Add CSV</h1>
+<section class="card"><h2>Campaign report (AiSensy)</h2>
+{% if not camps %}<p>No campaign yet. <a href="{{ url_for('edit') }}">Add a campaign</a> first, then upload its files here.</p>
+{% else %}<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="lists">
+<label>Campaign<select name="cid" required>{% for c in camps %}<option value="{{ c.id }}"{{ ' selected' if c.id == chosen }}>{{ c.name }} &middot; sent {{ c.start|ist }} IST</option>{% endfor %}</select></label>
+{% include "_csv_files.html" %}
+<button class="btn">Upload</button></form>
+<p class="muted">New campaign? <a href="{{ url_for('edit') }}">Add campaign</a> first.</p>{% endif %}</section>
+<section class="card"><h2>Signup file</h2>
+{% if mongo %}<p>MongoDB is connected. Signups come from there automatically, so no file is needed.</p>
+{% else %}<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="signups">
+<p>Upload a CSV or JSON export of <b>business_users</b> with: phone, createdAt, businessName, fullName, gstNumber. Do not include password or MPIN fields.
+It replaces the earlier upload and is deleted {{ list_days }} days after upload.</p>
+<label>When was this export taken? (IST)<input type="datetime-local" name="as_of" required></label><input type="file" name="file" accept=".csv,.json" required><button class="btn">Upload</button></form>{% endif %}
+</section>{% endblock %}

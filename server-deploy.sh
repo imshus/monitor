@@ -86,7 +86,7 @@ done
 [ -x .venv/bin/python ] || "$PY" -m venv .venv || die "could not create .venv. Nothing was changed."
 .venv/bin/python -m pip install -q --upgrade pip || true
 .venv/bin/python -m pip install -q -r requirements.txt || die "pip install failed (see above). Nothing was changed."
-.venv/bin/python -c "import flask, pymongo, gunicorn, redis; print('packages OK, gunicorn', gunicorn.__version__)" \
+.venv/bin/python -c "import flask, pymongo, gunicorn; print('packages OK, gunicorn', gunicorn.__version__)" \
   || die "packages are missing in .venv. Nothing was changed."
 
 say "4. .env: same database, no LOCAL_ settings, Linux line endings"
@@ -116,17 +116,8 @@ r = subprocess.run([sys.executable, "-c", "import app"], env=env, capture_output
 if r.returncode:
     print((r.stdout + r.stderr).strip()[-400:]); sys.exit(1)
 print("app loads with this .env: OK")
-url = env.get("REDIS_URL")
-if url:
-    from redis import Redis
-    try:
-        Redis.from_url(url, socket_timeout=5, socket_connect_timeout=5).ping()
-        print("Redis from this server: OK (uploaded CSV files are removed after 30 days)")
-    except Exception as e:
-        print("Redis from this server: NOT reachable (%s). CSV uploads will fail until it is. Check REDIS_URL."
-              % type(e).__name__)
-else:
-    print("REDIS_URL is empty: uploaded CSV files stay in SQLite and are never removed")
+if env.get("REDIS_URL"):
+    print("REDIS_URL in .env is not used any more (CSV lists are deleted from SQLite after 30 days). You can remove it.")
 uri = env.get("MONGO_URI")
 if not uri:
     print("MONGO_URI is empty: signups will only come from an Add CSV upload")
@@ -140,6 +131,12 @@ except Exception as e:
     print("MongoDB from this server: NOT reachable (%s). Add this server's public IP in MongoDB Atlas > Network Access."
           % type(e).__name__)
 PY
+NGX=$(grep -rls "monitor.mrpscan.com" /etc/nginx 2>/dev/null | head -1 || true)
+if [ -n "$NGX" ] && ! grep -qs "client_max_body_size" "$NGX" /etc/nginx/nginx.conf; then
+  echo "NOTE: nginx refuses uploads over 1 MB (error 413) because $NGX has no client_max_body_size."
+  echo "      Add the line  client_max_body_size 16m;  inside its server { } block, then run:"
+  echo "      sudo nginx -t && sudo systemctl reload nginx      (this changes nothing for the other sites)"
+fi
 
 say "6. Switch to the new app"
 rollback() {

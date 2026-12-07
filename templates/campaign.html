@@ -1,17 +1,16 @@
 {% extends "base.html" %}{% block body %}<p><a href="{{ url_for('home') }}">&larr; All campaigns</a></p>
 {% macro dl(href, title) %}<a class="icon" href="{{ href }}" title="{{ title }}" aria-label="{{ title }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg></a>{% endmacro %}
 <div class="titlebar"><div><h1>{{ c.name }}</h1><small>Sent {{ c.start|ist }} IST</small></div>{{ dl(url_for('campaign_export', cid=c.id), 'Download all data (CSV)') }}</div>
-{% if session.role=='admin' %}<p><a href="{{ url_for('edit', cid=c.id) }}">Edit / upload files</a></p>{% endif %}
+{% if session.role=='admin' %}<p><a href="{{ url_for('upload', cid=c.id) }}">Upload CSV files</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}">Edit</a></p>{% endif %}
 {% set metrics = [('Total','audience',c.audience),('Sent','sent',c.sent),('Delivered','delivered',c.delivered),('Read','read',c.read_count),('Clicked','clicked',c.clicked)] %}
 <section class="card usearch"><input type="search" id="us" class="find" placeholder="Search a number in this campaign" inputmode="numeric" autocomplete="off"><div id="usr"></div></section>
 <section class="card">
 {% for label, kind, v in metrics %}<details class="drop"><summary class="row"><span>{{ label }}</span><div class="track">{% if v is not none and c.audience %}<i style="width:{{ [v*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ v|n }}</b><small>{{ v|pct(c.audience) }}</small></summary>
 {% set li = c.list_info.get(kind) %}
-{% if c.lists.get(kind) %}{% if li and li.expires %}<p class="muted">Uploaded {{ li.uploaded|ist }} IST. Removed automatically on {{ li.expires|ist }} IST; the count stays.</p>{% endif %}
+{% if c.lists.get(kind) %}{% if li %}<p class="muted">Uploaded {{ li.uploaded|ist }} IST. Deleted automatically on {{ li.expires|ist }} IST; the count stays.</p>{% endif %}
 <div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
 {% for p in c.lists[kind] %}<tr><td>{{ loop.index }}</td><td>{{ p }}</td></tr>{% endfor %}</tbody></table></div>
-{% elif li and li.state == 'removed' %}<p class="muted">List removed after {{ list_days }} days (uploaded {{ li.uploaded|ist }} IST). The count is kept.</p>
-{% elif li %}<p class="muted">Could not read this list from Redis right now. The count is the one saved at upload.</p>
+{% elif li %}<p class="muted">List deleted after {{ list_days }} days (uploaded {{ li.uploaded|ist }} IST). The count is kept.</p>
 {% else %}<p class="muted">No list uploaded for {{ label }}.</p>{% endif %}</details>{% endfor %}
 <details class="drop"><summary class="row hero"><span>Signup</span><div class="track">{% if c.signup is not none and c.audience %}<i style="width:{{ [c.signup*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ c.signup|n }}</b><small>{{ c.signup|pct(c.audience) }}</small></summary>
 {% if c.partial_till %}<p class="flash">Signup data only till {{ c.partial_till|ist }} IST.</p>{% endif %}
@@ -33,7 +32,7 @@
 <select name="a" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==a }}>{{ l }}</option>{% endfor %}</select><span>&minus;</span>
 <select name="b" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==b }}>{{ l }}</option>{% endfor %}</select>
 <span>=</span><b>{{ cmp.count|n }}</b><noscript><button class="ghost">Go</button></noscript></form>
-{% if cmp.rows is none %}<p class="muted">Number list not available for one of these (not uploaded{{ ', or removed after ' ~ list_days ~ ' days' if list_days }}), so only the count is shown.</p>
+{% if cmp.rows is none %}<p class="muted">Number list not available for one of these (not uploaded, or deleted {{ list_days }} days after upload), so only the count is shown.</p>
 {% else %}<div class="sheethead"><span class="muted">{{ cmp.rows|length }} numbers in {{ choices[a] }} but not in {{ choices[b] }}</span>
 {% if cmp.rows %}{{ dl(url_for('compare_export', cid=c.id, a=a, b=b), 'Download this list (CSV)') }}{% endif %}</div>
 {% if cmp.rows %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
