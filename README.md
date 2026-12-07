@@ -90,7 +90,12 @@ Then set MONGO_COLLECTION=campaign_signups. Creating the view adds a definition 
 and changes no data. The server's IP also needs to be on the Atlas network access list.
 
 ## How numbers are calculated
-- Signup (campaign list): accounts created from this campaign's send time until the next campaign's send time,
-  whose last 10 digits are in the uploaded audience list.
+- Signup (campaign list): every number of the uploaded Total list (last 10 digits) that has an account in
+  MongoDB, whenever the account was made. A number with more than one account is counted once (its first
+  account). Each signup shows its details and whether the account was made after the send time; the page also
+  gives that "after send" count. Right after an upload a message says how many numbers of the file have an account.
+- Insights (time to sign up) counts only the accounts made after the send time.
+- All signups in period: every account made from this campaign's send time until the next campaign's send time,
+  from the list or not.
 - Downloads: typed store totals from all sources.
 - Blank means "Not available". It is never turned into zero.

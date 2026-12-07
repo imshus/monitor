@@ -411,6 +411,27 @@ def load_signups(force=False):
     return rows, note + (f"; {bad} records skipped (no valid date)" if bad else "")
 
 
+def matched(signups, phones):
+    """MongoDB accounts whose number is in phones, one per number (the first account made), newest first."""
+    first, phones = {}, set(phones)
+    for s in signups:
+        if s["phone"] in phones and (s["phone"] not in first or s["created"] < first[s["phone"]]["created"]):
+            first[s["phone"]] = s
+    return sorted(first.values(), key=lambda s: s["created"], reverse=True)
+
+
+def signup_check(phones, start):
+    """Line for the user right after a report upload: the new Total list checked against MongoDB now."""
+    signups, source = load_signups(force=True)
+    where = "MongoDB" if os.environ.get("MONGO_URI") else "Signup file"
+    if signups is None:
+        return f"{where} check not done ({source}). Signup will show once it works."
+    found = matched(signups, phones)
+    after = sum(1 for s in found if s["created"] >= start)
+    return (f"{where} check: {len(found):,} of {many(len(phones), 'number')} have an account "
+            f"({after:,} made after the send time). Details under Signup.")
+
+
 def report():
     signups, source = load_signups()
     camps = [dict(r) for r in db().execute("SELECT * FROM campaign ORDER BY sent_at, id")]
@@ -435,7 +456,18 @@ def report():
         c["no_total"] = "Not uploaded" if total_info is None else "List removed"
         c["downloads"] = None if c["play"] is None or c["appstore"] is None else c["play"] + c["appstore"]
         c["signup_list"], c["signup"], c["signup_all"], c["signup_all_list"] = [], None, None, []
-        c["partial_till"], c["signup_saved_at"] = None, None
+        c["partial_till"], c["signup_saved_at"], c["signup_after"] = None, None, None
+        if signups is not None and "audience" in lists:
+            # Signup: every number of the Total list that has an account in MongoDB, whenever it was made.
+            # after_send tells whether the account was made after this campaign was sent.
+            c["signup_list"] = [{**s, "after_send": s["created"] >= start}
+                                for s in matched(signups, lists["audience"])]
+            c["signup"] = len(c["signup_list"])
+            c["signup_after"] = sum(1 for s in c["signup_list"] if s["after_send"])
+            if c["id"] not in saved or saved[c["id"]]["count"] != c["signup"]:
+                with db() as con:  # kept for when the Total list is deleted after LIST_DAYS days
+                    con.execute("INSERT OR REPLACE INTO signup_saved VALUES(?,?,?)",
+                                (c["id"], c["signup"], datetime.now(timezone.utc).isoformat()))
         as_of = g.get("as_of")  # a window that begins after the export is unknown, not zero
         if signups is not None and (as_of is None or start < as_of):
             period = [s for s in signups if s["created"] >= start and (end is None or s["created"] < end)]
@@ -447,14 +479,6 @@ def report():
                                     for s in sorted(period, key=lambda s: s["created"])]
             if as_of is not None and (end is None or end > as_of):
                 c["partial_till"] = as_of  # the export does not cover the whole window
-            if "audience" in lists:
-                c["signup_list"] = sorted((s for s in period if s["phone"] in lists["audience"]),
-                                          key=lambda s: s["created"])
-                c["signup"] = len(c["signup_list"])
-                if c["id"] not in saved or saved[c["id"]]["count"] != c["signup"]:
-                    with db() as con:  # kept for when the Total list is deleted after LIST_DAYS days
-                        con.execute("INSERT OR REPLACE INTO signup_saved VALUES(?,?,?)",
-                                    (c["id"], c["signup"], datetime.now(timezone.utc).isoformat()))
         if c["signup"] is None and total_info is not None and "audience" not in lists and c["id"] in saved:
             # The Total list was deleted after LIST_DAYS days: show the last Signup count worked out with it.
             c["signup"] = saved[c["id"]]["count"]
@@ -640,6 +664,8 @@ def edit(cid=None):
             flash("Campaign saved.")
             for line in (describe_report(result) if result else []) + ([problem] if problem else []):
                 flash(line)
+            if result:
+                flash(signup_check(result["lists"]["audience"], sent_at))
             return redirect(url_for("edit", cid=new_id) if problem else url_for("campaign", cid=new_id))
         except ValueError as exc:
             flash(str(exc))
@@ -689,6 +715,8 @@ def upload():
                 save_report(con, chosen, result)
             for line in describe_report(result):
                 flash(line)
+            start = next(c["start"] for c in camps if c["id"] == chosen)
+            flash(signup_check(result["lists"]["audience"], start))
             return redirect(url_for("campaign", cid=chosen))
         return redirect(url_for("upload", cid=chosen))
     if request.method == "POST" and what == "signups":
@@ -742,9 +770,11 @@ def campaign_export(cid):
     if c["signup_saved_at"]:
         w.writerow(["", f"Signup is the last count, saved {fmt_ist(c['signup_saved_at'])} IST (Total list: {c['no_total']})"])
     w.writerow([])
-    w.writerow(["Signups", "Business", "Name", "Number", "GST", "Signed up (IST)"])
+    w.writerow(["Signups (Total list numbers with an account in MongoDB)", "Business", "Name", "Number", "GST",
+                "Signed up (IST)", "After send time"])
     for s in c["signup_list"]:
-        w.writerow(["", *(safe_cell(x) for x in (s["business"], s["person"], s["phone"], s["gst"])), fmt_ist(s["created"])])
+        w.writerow(["", *(safe_cell(x) for x in (s["business"], s["person"], s["phone"], s["gst"])), fmt_ist(s["created"]),
+                    "Yes" if s["after_send"] else "No"])
     w.writerow([])
     w.writerow(["All signups in period", "Not available" if c["signup_all"] is None else c["signup_all"]])
     if c["signup_all_list"]:
@@ -774,7 +804,7 @@ def insights():
         c["delay"] = None
         if c["signup"] is not None and c["signup_saved_at"] is None:  # a saved count has no sign-up times
             c["delay"] = [0] * len(DELAY_BUCKETS)
-            for s in c["signup_list"]:
+            for s in (s for s in c["signup_list"] if s["after_send"]):  # accounts made before the send are not delays
                 hours = (s["created"] - c["start"]).total_seconds() / 3600
                 c["delay"][next(i for i, (_, top) in enumerate(DELAY_BUCKETS) if top is None or hours < top)] += 1
     best = {}
@@ -817,8 +847,6 @@ def export():
     for c in camps[::-1]:
         values = [c["name"], fmt_ist(c["start"]), c["audience"], c["sent"], c["delivered"], c["read_count"],
                   c["clicked"], c["failed"], c["downloads"], c["signup"]]
-        if c["partial_till"] and c["signup"] is not None:
-            values[-1] = f"{c['signup']} (data till {fmt_ist(c['partial_till'])} IST)"
         w.writerow(["Not available" if v is None else safe_cell(v) for v in values])
     return Response("﻿" + out.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=mrpscan_campaigns.csv"})

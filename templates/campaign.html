@@ -13,12 +13,12 @@
 {% elif li %}<p class="muted">List deleted after {{ list_days }} days (uploaded {{ li.uploaded|ist }} IST). The count is kept.</p>
 {% else %}<p class="muted">No list uploaded for {{ label }}.</p>{% endif %}</details>{% endfor %}
 <details class="drop"><summary class="row hero"><span>Signup</span><div class="track">{% if c.signup is not none and c.audience %}<i style="width:{{ [c.signup*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ c.signup|n }}</b><small>{{ c.signup|pct(c.audience) }}</small></summary>
-{% if c.partial_till %}<p class="flash">Signup data only till {{ c.partial_till|ist }} IST.</p>{% endif %}
 {% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>
 {% elif c.signup_saved_at %}<p class="muted">Names not available ({{ c.no_total|lower }}). This is the last count, saved {{ c.signup_saved_at|ist }} IST.</p>
-{% elif not c.signup_list %}<p class="muted">No signups yet.</p>{% else %}
-<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th></tr></thead><tbody>
-{% for s in c.signup_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
+{% elif not c.signup_list %}<p class="muted">None of the {{ c.audience|n }} numbers in the Total list has an account in MongoDB yet.</p>{% else %}
+<p class="muted">Numbers from the Total list that have an account in MongoDB, whenever it was made. {{ c.signup_after|n }} of them signed up after the send time ({{ c.start|ist }} IST).</p>
+<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th><th>After send</th></tr></thead><tbody>
+{% for s in c.signup_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ 'Yes' if s.after_send else 'No' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
 <details class="drop"><summary class="row"><span>All signups in period</span><div class="track"></div><b>{{ c.signup_all|n }}</b><small></small></summary>
 {% if c.signup_all is none %}<p class="muted">Not available. Needs signup data.</p>{% else %}
 <p class="muted">Everyone who created an account from {{ c.start|ist }} to {{ c.end|ist if c.end else 'now' }} IST, from this campaign's list or not.{% if c.partial_till %} Signup data only till {{ c.partial_till|ist }} IST.{% endif %}</p>
