@@ -12,6 +12,27 @@ FIELD_OF = {"read": "read_count"}
 PROJECTION = {"_id": 0, "phone": 1, "businessName": 1, "fullName": 1, "gstNumber": 1, "createdAt": 1}
 
 
+def load_env_file(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")):
+    """Read KEY=VALUE lines from the .env next to this file, however the app is started (pm2, gunicorn, python).
+    Settings already in the environment win. Values are taken as written, so '&' in MONGO_URI is safe here
+    (a shell 'source .env' would cut MONGO_URI at the first '&')."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if "=" in line and not line.startswith("#"):
+                key, value = (part.strip() for part in line.split("=", 1))
+                key = key.removeprefix("export ").strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                    value = value[1:-1]
+                if key and value and not os.environ.get(key):
+                    os.environ[key] = value
+
+
+load_env_file()
+
+
 def env(name):
     value = os.environ.get(name, "")
     if len(value) < 10:
