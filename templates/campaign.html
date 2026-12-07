@@ -6,12 +6,18 @@
 <section class="card usearch"><input type="search" id="us" class="find" placeholder="Search a number in this campaign" inputmode="numeric" autocomplete="off"><div id="usr"></div></section>
 <section class="card">
 {% for label, kind, v in metrics %}<details class="drop"><summary class="row"><span>{{ label }}</span><div class="track">{% if v is not none and c.audience %}<i style="width:{{ [v*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ v|n }}</b><small>{{ v|pct(c.audience) }}</small></summary>
-{% if c.lists.get(kind) %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
+{% set li = c.list_info.get(kind) %}
+{% if c.lists.get(kind) %}{% if li and li.expires %}<p class="muted">Uploaded {{ li.uploaded|ist }} IST. Removed automatically on {{ li.expires|ist }} IST; the count stays.</p>{% endif %}
+<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
 {% for p in c.lists[kind] %}<tr><td>{{ loop.index }}</td><td>{{ p }}</td></tr>{% endfor %}</tbody></table></div>
+{% elif li and li.state == 'removed' %}<p class="muted">List removed after {{ list_days }} days (uploaded {{ li.uploaded|ist }} IST). The count is kept.</p>
+{% elif li %}<p class="muted">Could not read this list from Redis right now. The count is the one saved at upload.</p>
 {% else %}<p class="muted">No list uploaded for {{ label }}.</p>{% endif %}</details>{% endfor %}
 <details class="drop"><summary class="row hero"><span>Signup</span><div class="track">{% if c.signup is not none and c.audience %}<i style="width:{{ [c.signup*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ c.signup|n }}</b><small>{{ c.signup|pct(c.audience) }}</small></summary>
 {% if c.partial_till %}<p class="flash">Signup data only till {{ c.partial_till|ist }} IST.</p>{% endif %}
-{% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>{% elif not c.signup_list %}<p class="muted">No signups yet.</p>{% else %}
+{% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>
+{% elif c.signup_saved_at %}<p class="muted">Names not available ({{ c.no_total|lower }}). This is the last count, saved {{ c.signup_saved_at|ist }} IST.</p>
+{% elif not c.signup_list %}<p class="muted">No signups yet.</p>{% else %}
 <div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th></tr></thead><tbody>
 {% for s in c.signup_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
 <details class="drop"><summary class="row"><span>All signups in period</span><div class="track"></div><b>{{ c.signup_all|n }}</b><small></small></summary>
@@ -19,7 +25,7 @@
 <p class="muted">Everyone who created an account from {{ c.start|ist }} to {{ c.end|ist if c.end else 'now' }} IST, from this campaign's list or not.{% if c.partial_till %} Signup data only till {{ c.partial_till|ist }} IST.{% endif %}</p>
 {% if not c.signup_all_list %}<p class="muted">No signups in this period.</p>{% else %}
 <div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th><th>In Total list</th></tr></thead><tbody>
-{% for s in c.signup_all_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ 'Not uploaded' if s.in_list is none else ('Yes' if s.in_list else 'No') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}</details>
+{% for s in c.signup_all_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ c.no_total if s.in_list is none else ('Yes' if s.in_list else 'No') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}</details>
 <p class="muted">% of total. Tap a row to see the list.</p></section>
 
 <section class="card" id="compare"><h2>Compare</h2>
@@ -27,7 +33,7 @@
 <select name="a" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==a }}>{{ l }}</option>{% endfor %}</select><span>&minus;</span>
 <select name="b" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==b }}>{{ l }}</option>{% endfor %}</select>
 <span>=</span><b>{{ cmp.count|n }}</b><noscript><button class="ghost">Go</button></noscript></form>
-{% if cmp.rows is none %}<p class="muted">Number list not uploaded for one of these, so only the count is shown.</p>
+{% if cmp.rows is none %}<p class="muted">Number list not available for one of these (not uploaded{{ ', or removed after ' ~ list_days ~ ' days' if list_days }}), so only the count is shown.</p>
 {% else %}<div class="sheethead"><span class="muted">{{ cmp.rows|length }} numbers in {{ choices[a] }} but not in {{ choices[b] }}</span>
 {% if cmp.rows %}{{ dl(url_for('compare_export', cid=c.id, a=a, b=b), 'Download this list (CSV)') }}{% endif %}</div>
 {% if cmp.rows %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>

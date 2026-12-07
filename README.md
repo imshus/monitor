@@ -48,13 +48,26 @@ switches to this config, and puts the old app back if the new one does not answe
 By hand:
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    # .env: SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD, MONGO_URI, MONGO_DB, MONGO_COLLECTION, DB_PATH
+    # .env: SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD, MONGO_URI, MONGO_DB, MONGO_COLLECTION, DB_PATH, REDIS_URL
     pm2 delete mrpscan-monitor          # only if an old copy is running
     pm2 start ecosystem.server.config.js
     pm2 save && pm2 startup             # start again after a server reboot
 
 After changing `.env`, run `pm2 delete mrpscan-monitor && pm2 start ecosystem.server.config.js && pm2 save`.
 A plain `pm2 restart` keeps the old settings.
+
+## Redis: uploaded CSV files are removed after 30 days
+Set `REDIS_URL` in `.env` (for example an Upstash or Redis Cloud URL, `rediss://default:PASSWORD@HOST:6379`).
+Then every uploaded CSV (campaign lists and the signup file) is stored in Redis, and Redis removes it by itself
+30 days after upload. Uploading a file again starts its 30 days again.
+
+- SQLite keeps each list's count and upload time, and the last Signup count, so the numbers on the pages stay.
+  After removal the number lists and the signup names are gone; the page says "List removed after 30 days".
+- When `REDIS_URL` is first set, lists already in SQLite move to Redis on the first page load (their 30 days start
+  then) and are deleted from SQLite.
+- If Redis does not answer, pages still open with the saved counts, and uploads show an error and save nothing.
+- Without `REDIS_URL` the app keeps CSV data in SQLite and never removes it (as before).
+- Keep `REDIS_URL` secret: it holds the password. The customer numbers are stored with that Redis provider.
 
 ## MongoDB user (important)
 `business_users` also holds password and MPIN data. Do not give this app an admin or whole-database user.

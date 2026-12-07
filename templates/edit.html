@@ -7,7 +7,7 @@
 <input type="file" id="dzpick" accept=".csv" multiple style="display:none"></div>
 <p class="muted" id="dzmsg"></p>
 <div class="grid">{% for k in lists %}<label class="slot" data-k="{{ k }}">{{ 'Total' if k=='audience' else k|capitalize }} list<input type="file" name="file_{{ k }}" accept=".csv"><small class="got"></small></label>{% endfor %}</div>
-<p class="muted">Counts come from the CSV files. The total list is needed to match signups. A new file replaces the old one.</p>
+<p class="muted">Counts come from the CSV files. The total list is needed to match signups. A new file replaces the old one.{% if list_days %} Files are kept for {{ list_days }} days, then removed automatically; the counts stay.{% endif %}</p>
 <details class="manual"><summary>Enter numbers by hand (optional)</summary><p class="muted">Only used when that CSV is not uploaded. The CSV count always wins.</p>
 <div class="grid">{% for f, label in [('audience','Total'),('sent','Sent'),('delivered','Delivered'),('read_count','Read'),('clicked','Clicked (people)'),('failed','Failed')] %}
 <label>{{ label }}<input inputmode="numeric" name="{{ f }}" value="{{ form.get(f) if form.get(f) is not none else '' }}"></label>{% endfor %}</div></details>

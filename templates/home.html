@@ -6,6 +6,7 @@
 <div class="kv"><span>{{ label }}</span><b>{{ v|n }}</b></div>{% endfor %}
 <details class="drop"><summary class="kv hero"><span>Signup</span><b>{{ c.signup|n }}</b></summary>
 {% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>
+{% elif c.signup_saved_at %}<p class="muted">Names not available ({{ c.no_total|lower }}). This is the last count, saved {{ c.signup_saved_at|ist }} IST.</p>
 {% elif not c.signup_list %}<p class="muted">No signups yet.</p>
 {% else %}<ul class="people">{% for s in c.signup_list %}<li><b>{{ s.business or s.person or 'No name' }}</b><span>{{ s.person }}</span>
 <a href="tel:+91{{ s.phone }}">{{ s.phone }}</a><small>{{ s.created|ist }}</small></li>{% endfor %}</ul>{% endif %}

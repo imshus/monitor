@@ -1,4 +1,5 @@
 flask>=3.0
 pymongo>=4.6
+redis>=5
 gunicorn>=22
 tzdata
