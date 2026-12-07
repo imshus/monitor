@@ -14,6 +14,12 @@
 {% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>{% elif not c.signup_list %}<p class="muted">No signups yet.</p>{% else %}
 <div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th></tr></thead><tbody>
 {% for s in c.signup_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
+<details class="drop"><summary class="row"><span>All signups in period</span><div class="track"></div><b>{{ c.signup_all|n }}</b><small></small></summary>
+{% if c.signup_all is none %}<p class="muted">Not available. Needs signup data.</p>{% else %}
+<p class="muted">Everyone who created an account from {{ c.start|ist }} to {{ c.end|ist if c.end else 'now' }} IST, from this campaign's list or not.{% if c.partial_till %} Signup data only till {{ c.partial_till|ist }} IST.{% endif %}</p>
+{% if not c.signup_all_list %}<p class="muted">No signups in this period.</p>{% else %}
+<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th><th>In Total list</th></tr></thead><tbody>
+{% for s in c.signup_all_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ 'Not uploaded' if s.in_list is none else ('Yes' if s.in_list else 'No') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}</details>
 <p class="muted">% of total. Tap a row to see the list.</p></section>
 
 <section class="card" id="compare"><h2>Compare</h2>

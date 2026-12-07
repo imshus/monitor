@@ -144,12 +144,17 @@ def report():
         c["start"], c["end"], c["files"] = start, end, {k: len(v) for k, v in lists.items()}
         c["lists"] = {k: sorted(v) for k, v in lists.items()}
         c["downloads"] = None if c["play"] is None or c["appstore"] is None else c["play"] + c["appstore"]
-        c["signup_list"], c["signup"], c["signup_all"] = [], None, None
+        c["signup_list"], c["signup"], c["signup_all"], c["signup_all_list"] = [], None, None, []
         c["partial_till"] = None
         as_of = g.get("as_of")  # a window that begins after the export is unknown, not zero
         if signups is not None and (as_of is None or start < as_of):
             period = [s for s in signups if s["created"] >= start and (end is None or s["created"] < end)]
             c["signup_all"] = len(period)
+            # Everyone who signed up in this window, with whether the number is in the Total list (None = no list).
+            # New dicts: the signup rows are shared between campaigns and the cache.
+            total = lists.get("audience")
+            c["signup_all_list"] = [{**s, "in_list": None if total is None else s["phone"] in total}
+                                    for s in sorted(period, key=lambda s: s["created"])]
             if as_of is not None and (end is None or end > as_of):
                 c["partial_till"] = as_of  # the export does not cover the whole window
             if "audience" in lists:
@@ -407,6 +412,13 @@ def campaign_export(cid):
     w.writerow(["Signups", "Business", "Name", "Number", "GST", "Signed up (IST)"])
     for s in c["signup_list"]:
         w.writerow(["", *(safe_cell(x) for x in (s["business"], s["person"], s["phone"], s["gst"])), fmt_ist(s["created"])])
+    w.writerow([])
+    w.writerow(["All signups in period", "Not available" if c["signup_all"] is None else c["signup_all"]])
+    if c["signup_all_list"]:
+        w.writerow(["", "Business", "Name", "Number", "GST", "Signed up (IST)", "In Total list"])
+        for s in c["signup_all_list"]:
+            w.writerow(["", *(safe_cell(x) for x in (s["business"], s["person"], s["phone"], s["gst"])), fmt_ist(s["created"]),
+                        "Not uploaded" if s["in_list"] is None else ("Yes" if s["in_list"] else "No")])
     for kind, label in [("audience", "Total"), ("sent", "Sent"), ("delivered", "Delivered"), ("read", "Read"),
                         ("clicked", "Clicked"), ("failed", "Failed")]:
         if c["lists"].get(kind):

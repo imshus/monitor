@@ -8,7 +8,8 @@
 {% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>
 {% elif not c.signup_list %}<p class="muted">No signups yet.</p>
 {% else %}<ul class="people">{% for s in c.signup_list %}<li><b>{{ s.business or s.person or 'No name' }}</b><span>{{ s.person }}</span>
-<a href="tel:+91{{ s.phone }}">{{ s.phone }}</a><small>{{ s.created|ist }}</small></li>{% endfor %}</ul>{% endif %}</details>
+<a href="tel:+91{{ s.phone }}">{{ s.phone }}</a><small>{{ s.created|ist }}</small></li>{% endfor %}</ul>{% endif %}
+{% if c.signup_all is not none %}<p class="muted"><a href="{{ url_for('campaign', cid=c.id) }}">All signups in this period: {{ c.signup_all|n }}</a> (from this list or not)</p>{% endif %}</details>
 </section>{% endfor %}{% endif %}
 <script>const n=document.getElementById('now');const f=()=>n.textContent=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});f();setInterval(f,30000);</script>
 {% endblock %}
