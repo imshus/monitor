@@ -32,11 +32,14 @@
 <select name="a" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==a }}>{{ l }}</option>{% endfor %}</select><span>&minus;</span>
 <select name="b" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==b }}>{{ l }}</option>{% endfor %}</select>
 <span>=</span><b>{{ cmp.count|n }}</b><noscript><button class="ghost">Go</button></noscript></form>
-{% if cmp.rows is none %}<p class="muted">Number list not available for one of these (not uploaded, or deleted {{ list_days }} days after upload), so only the count is shown.</p>
-{% else %}<div class="sheethead"><span class="muted">{{ cmp.rows|length }} numbers in {{ choices[a] }} but not in {{ choices[b] }}</span>
+{% if cmp.rows is none %}<p class="muted">{% if cmp.count is none %}Not available: {{ choices[a] if cmp.na is none else choices[b] }} has no count yet.
+{% else %}Estimate only: {{ choices[a] }} count {{ cmp.na|n }} minus {{ choices[b] }} count {{ cmp.nb|n }}.{% endif %}
+The number list of one of these is not available (not uploaded, or deleted {{ list_days }} days after upload), so the numbers cannot be compared one by one.</p>
+{% else %}<p class="muted">{{ choices[a] }} {{ cmp.na|n }} &middot; {{ choices[b] }} {{ cmp.nb|n }} &middot; in both {{ cmp.both|n }} &middot; only in {{ choices[a] }} {{ cmp.count|n }}{% if cmp.only_b %} &middot; only in {{ choices[b] }} {{ cmp.only_b|n }}{% endif %}. Compared number by number.</p>
+<div class="sheethead"><span class="muted">{{ cmp.rows|length }} numbers in {{ choices[a] }} but not in {{ choices[b] }}</span>
 {% if cmp.rows %}{{ dl(url_for('compare_export', cid=c.id, a=a, b=b), 'Download this list (CSV)') }}{% endif %}</div>
-{% if cmp.rows %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
-{% for r in cmp.rows %}<tr><td>{{ loop.index }}</td><td>{{ r.phone }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}
+{% if cmp.rows %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th><th>Business</th><th>Name</th><th>Also in</th></tr></thead><tbody>
+{% for r in cmp.rows %}<tr><td>{{ loop.index }}</td><td>{{ r.phone }}</td><td>{{ r.business }}</td><td>{{ r.person }}</td><td>{{ r.also }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}
 </section><script>document.querySelectorAll('.sheet').forEach(sh=>{const rows=[...sh.querySelectorAll('tbody tr')];if(rows.length<2)return;
 const box=document.createElement('input');box.type='search';box.className='find';box.placeholder='Search number';box.inputMode='numeric';
 const note=document.createElement('small');note.className='muted';sh.before(box,note);

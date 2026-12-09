@@ -205,112 +205,63 @@ def phone_column(rows, filename):
     return best
 
 
-# One campaign report gives every list. A status column (Sent / Delivered / Read / Failed ...) and columns named
-# after a step (Sent At, Delivered At, Read At, Clicked, Failure Reason ...) say which lists a number belongs to.
-STATUS_HEADER = re.compile(r"status|state", re.I)
-STEP_HEADERS = [("failed", r"fail|error|undeliver"), ("clicked", r"click"), ("read", r"\bread\b|seen"),
-                ("delivered", r"deliver"), ("sent", r"\bsent\b|submitted")]
-STATUS_WORDS = [("failed", r"fail|undeliver|error|reject|block|invalid|expire"), ("clicked", r"click"),
-                ("read", r"\bread\b|seen"), ("delivered", r"deliver"), ("sent", r"\bsent\b|submit|accept|success")]
-IMPLIES = {"clicked": ("delivered", "sent"), "read": ("delivered", "sent"), "delivered": ("sent",)}
-EMPTY_WORDS = {"", "0", "no", "false", "n", "-", "--", "na", "n/a", "null", "none", "nil", "nan", "pending"}
-
-
-def parse_report(upload):
-    """Every list of a campaign from one AiSensy report CSV. Total is every valid number. The other lists come
-    from the status and step columns; a list the file has no column for is left out (not shown as zero).
-    A file with only numbers gives the Total list."""
+def parse_numbers(upload):
+    """Numbers of one list file (Total, Sent, Delivered ...), exactly as in the file. The phone column is found
+    by itself, so other columns, a missing header, +91 or a leading 0 do not matter."""
     rows = csv_rows(read_text(upload))
     if not rows:
         raise ValueError(f"{upload.filename}: the file is empty")
     p = phone_column(rows, upload.filename)
     has_header = not (p < len(rows[0]) and as_phone(rows[0][p]))
-    names = [h.strip() for h in rows[0]] if has_header else []
     data = rows[1:] if has_header else rows
-    status_cols = [i for i, h in enumerate(names) if i != p and STATUS_HEADER.search(h)]
-    step_cols = {}
-    for i, h in enumerate(names):
-        if i != p and i not in status_cols:
-            kind = next((k for k, pattern in STEP_HEADERS if re.search(pattern, h, re.I)), None)
-            if kind:
-                step_cols.setdefault(kind, []).append(i)
-    cell = lambda r, i: r[i].strip() if i < len(r) else ""
-    lists = {k: set() for k in LISTS}
-    skipped, unknown, clicked_in_status = 0, set(), False
-    for r in data:
-        phone = as_phone(cell(r, p))
-        if not phone:
-            skipped += 1
-            continue
-        lists["audience"].add(phone)
-        steps = set()
-        for i in status_cols:
-            value = cell(r, i)
-            kind = next((k for k, pattern in STATUS_WORDS if re.search(pattern, value, re.I)), None)
-            if kind:
-                steps.add(kind)
-                clicked_in_status |= kind == "clicked"
-            elif value.lower() not in EMPTY_WORDS:
-                unknown.add(value)
-        for kind, cols in step_cols.items():
-            if any(cell(r, i).lower() not in EMPTY_WORDS for i in cols):
-                steps.add(kind)
-        for kind in list(steps):
-            steps.update(IMPLIES.get(kind, ()))
-        for kind in steps:
-            lists[kind].add(phone)
-    if not lists["audience"]:
-        raise ValueError(f"{upload.filename}: no row has a valid phone number")
-    known = {"audience", *step_cols} | ({"sent", "delivered", "read", "failed"} if status_cols else set())
-    if clicked_in_status:
-        known.add("clicked")
-    return {"lists": {k: lists[k] for k in LISTS if k in known}, "rows": len(data), "skipped": skipped,
-            "used": [names[i] for i in [p, *status_cols, *(i for c in step_cols.values() for i in c)]] if names else [],
-            "unknown": sorted(unknown)[:5], "file": upload.filename}
+    phones = [as_phone(r[p]) if p < len(r) else None for r in data]
+    return {"phones": {x for x in phones if x}, "rows": len(data), "skipped": phones.count(None),
+            "column": rows[0][p].strip() if has_header else "", "file": upload.filename}
 
 
 def many(n, word):
     return f"{n:,} {word}" + ("" if n == 1 else "s")
 
 
-def describe_report(result):
-    """Lines for the user about a saved report."""
-    lists = result["lists"]
-    lines = [f"Saved from {result['file']}: " + " · ".join(f"{LABELS[k]} {len(lists[k]):,}" for k in LISTS if k in lists)]
-    extra = []
-    repeated = result["rows"] - result["skipped"] - len(lists["audience"])
-    if repeated:
-        extra.append(f"{many(repeated, 'number')} repeated")
-    if result["skipped"]:
-        extra.append(f"{many(result['skipped'], 'row')} without a valid number skipped")
-    if result["used"]:
-        extra.append("columns used: " + ", ".join(result["used"]))
-    if extra:
-        lines[0] += f" ({'; '.join(extra)})"
-    missing = [LABELS[k] for k in LISTS if k not in lists and k != "failed"]
-    if missing:
-        lines.append(f"Not in this file, so shown as Not available: {', '.join(missing)}.")
-    if result["unknown"]:
-        lines.append(f"Status values not understood (not counted): {', '.join(result['unknown'])}.")
+def read_lists():
+    """The list files sent with the form, one box per list (file_audience, file_sent ...).
+    Returns ({kind: parsed file}, [problems]). A file with a problem is not saved; the others are."""
+    results, problems = {}, []
+    for kind in LISTS:
+        f = request.files.get("file_" + kind)
+        if f and f.filename:
+            try:
+                results[kind] = parse_numbers(f)
+            except ValueError as exc:
+                problems.append(f"{LABELS[kind]} list not saved. {exc}")
+    return results, problems
+
+
+def save_files(con, cid, results):
+    """Save the uploaded lists. Each list replaces only the same list of the campaign; the others stay."""
+    save_lists(con, cid, {k: r["phones"] for k, r in results.items()})
+
+
+def describe_lists(con, cid, results):
+    """One line per saved list: count, file, repeated and skipped rows, and numbers that are not in the Total list."""
+    total = {r["phone"] for r in con.execute("SELECT phone FROM number WHERE campaign_id=? AND kind='audience'", (cid,))}
+    lines = []
+    for kind in (k for k in LISTS if k in results):
+        r = results[kind]
+        extra = []
+        repeated = r["rows"] - r["skipped"] - len(r["phones"])
+        if repeated:
+            extra.append(f"{many(repeated, 'number')} repeated")
+        if r["skipped"]:
+            extra.append(f"{many(r['skipped'], 'row')} without a valid number skipped")
+        if kind != "audience" and total:
+            outside = len(r["phones"] - total)
+            if outside:
+                extra.append(f"{many(outside, 'number')} not in the Total list")
+        column = f", column '{r['column']}'" if r["column"] else ""
+        lines.append(f"{LABELS[kind]} saved: {many(len(r['phones']), 'number')} from {r['file']}{column}"
+                     + (f" ({'; '.join(extra)})" if extra else "") + ".")
     return lines
-
-
-def read_report():
-    """The one campaign report CSV sent with the form. Returns (result or None, problem or None)."""
-    f = request.files.get("report")
-    if not f or not f.filename:
-        return None, None
-    try:
-        return parse_report(f), None
-    except ValueError as exc:
-        return None, f"File not saved. {exc}"
-
-
-def save_report(con, cid, result):
-    """A new report replaces all lists of the campaign; lists it has no column for are cleared."""
-    con.execute("DELETE FROM number WHERE campaign_id=?", (cid,))
-    con.execute("DELETE FROM list_meta WHERE campaign_id=?", (cid,))
-    save_lists(con, cid, result["lists"])
 
 
 SIGNUP_COLS = {"phone": r"^(phone|mobile)", "createdAt": r"^created", "businessName": r"business",
@@ -335,7 +286,7 @@ def parse_signup_file(upload):
     if not col["createdAt"]:
         if col["phone"] or any(as_phone(str(v)) for d in docs[:20] for v in d.values()):
             raise ValueError(f"{upload.filename} has phone numbers but no createdAt (sign-up time) column, so it is "
-                             "not a signup export. If it is an AiSensy list, upload it under 'Campaign report' above")
+                             "not a signup export. If it is an AiSensy list, upload it in the list boxes above")
         raise ValueError(f"{upload.filename}: needs phone and createdAt columns. "
                          f"Columns in the file: {', '.join(sorted(keys)[:8]) or 'none'}")
     if not col["phone"]:
@@ -594,7 +545,9 @@ CMP_COUNT = {"audience": "audience", "sent": "sent", "delivered": "delivered", "
 
 
 def compare(c, a, b):
-    """Numbers in list A that are not in list B. Falls back to plain count difference when a list is missing."""
+    """Numbers in list A that are not in list B, worked out number by number, so the count is exact.
+    Each row says which other lists the number is in, and the account details if it signed up.
+    When a list is missing only the two counts are known: their difference is given and marked as an estimate."""
     if a not in CMP_LABELS or b not in CMP_LABELS:
         abort(400)
     sets = {k: set(v) for k, v in c["lists"].items()}
@@ -602,13 +555,15 @@ def compare(c, a, b):
     sets["signup"] = {s["phone"] for s in c["signup_list"]} if live else None
     who = {s["phone"]: s for s in c["signup_list"]}
     va, vb = c[CMP_COUNT[a]], c[CMP_COUNT[b]]
-    count = None if va is None or vb is None else va - vb
     sa, sb = sets.get(a), sets.get(b)
     if sa is None or sb is None:
-        return {"count": count, "rows": None}
-    rows = [{"phone": p, "business": who.get(p, {}).get("business", ""), "person": who.get(p, {}).get("person", "")}
-            for p in sorted(sa - sb)]
-    return {"count": count, "rows": rows}
+        return {"count": None if va is None or vb is None else va - vb, "exact": False, "rows": None, "na": va, "nb": vb}
+    names = {**LABELS, "signup": "Signup"}
+    others = [k for k in [*LISTS, "signup"] if k != a and sets.get(k) is not None]
+    rows = [{"phone": p, "business": who.get(p, {}).get("business", ""), "person": who.get(p, {}).get("person", ""),
+             "also": ", ".join(names[k] for k in others if p in sets[k])} for p in sorted(sa - sb)]
+    return {"count": len(rows), "exact": True, "rows": rows, "na": len(sa), "nb": len(sb),
+            "both": len(sa & sb), "only_b": len(sb - sa)}
 
 
 @app.get("/campaign/<int:cid>/compare.csv")
@@ -622,9 +577,9 @@ def compare_export(cid):
         abort(404)
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["#", "Number"])
+    w.writerow(["#", "Number", "Business", "Name", "Also in"])
     for i, r in enumerate(res["rows"], 1):
-        w.writerow([i, r["phone"]])
+        w.writerow([i, r["phone"], *(safe_cell(x) for x in (r["business"], r["person"])), r["also"]])
     name = f"{CMP_LABELS[a]}_minus_{CMP_LABELS[b]}"
     return Response("﻿" + out.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=mrpscan_{cid}_{name}.csv"})
@@ -649,7 +604,7 @@ def edit(cid=None):
                 if text and not re.fullmatch(r"\d{1,9}", text):
                     raise ValueError(f"{field}: enter a whole number or leave it blank")
                 values.append(int(text) if text else None)
-            result, problem = read_report()
+            results, problems = read_lists()
             cols = ["name", "sent_at", *NUMS]
             data = [name, sent_at.isoformat(), *values]
             with db() as con:
@@ -659,14 +614,14 @@ def edit(cid=None):
                 else:
                     new_id = con.execute(f"INSERT INTO campaign({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
                                          data).lastrowid
-                if result:
-                    save_report(con, new_id, result)
+                save_files(con, new_id, results)
+                lines = describe_lists(con, new_id, results)
             flash("Campaign saved.")
-            for line in (describe_report(result) if result else []) + ([problem] if problem else []):
+            for line in lines + problems:
                 flash(line)
-            if result:
-                flash(signup_check(result["lists"]["audience"], sent_at))
-            return redirect(url_for("edit", cid=new_id) if problem else url_for("campaign", cid=new_id))
+            if "audience" in results:
+                flash(signup_check(results["audience"]["phones"], sent_at))
+            return redirect(url_for("edit", cid=new_id) if problems else url_for("campaign", cid=new_id))
         except ValueError as exc:
             flash(str(exc))
     sent_local = datetime.fromisoformat(row["sent_at"]).astimezone(IST).strftime("%Y-%m-%dT%H:%M") if row else ""
@@ -694,8 +649,8 @@ def delete(cid):
 @app.route("/upload", methods=["GET", "POST"])
 @need("admin")
 def upload():
-    """Add CSV: one AiSensy report file for a campaign, and the signup file while MongoDB is not configured.
-    Every POST redirects back here, so a page refresh never uploads twice."""
+    """Add CSV: a separate file for each list of a campaign (Total, Sent, Delivered, Read, Clicked, Failed), and the
+    signup file while MongoDB is not configured. Every POST redirects, so a page refresh never uploads twice."""
     camps = [{**dict(r), "start": datetime.fromisoformat(r["sent_at"])}
              for r in db().execute("SELECT id, name, sent_at FROM campaign ORDER BY sent_at DESC, id DESC")]
     chosen = request.values.get("cid", type=int)
@@ -703,22 +658,22 @@ def upload():
     mongo = bool(os.environ.get("MONGO_URI"))
     what = request.form.get("what")
     if request.method == "POST" and what == "lists":
-        result, problem = read_report()
+        results, problems = read_lists()
         if not camps or request.form.get("cid", type=int) != chosen:
             flash("Choose a campaign first.")
-        elif problem:
-            flash(problem)
-        elif not result:
-            flash("Choose the campaign report CSV file.")
-        else:
-            with db() as con:
-                save_report(con, chosen, result)
-            for line in describe_report(result):
-                flash(line)
+            return redirect(url_for("upload", cid=chosen))
+        if not results and not problems:
+            flash("Choose at least one CSV file (Total, Sent, Delivered, Read, Clicked or Failed).")
+            return redirect(url_for("upload", cid=chosen))
+        with db() as con:
+            save_files(con, chosen, results)
+            lines = describe_lists(con, chosen, results)
+        for line in lines + problems:
+            flash(line)
+        if "audience" in results:
             start = next(c["start"] for c in camps if c["id"] == chosen)
-            flash(signup_check(result["lists"]["audience"], start))
-            return redirect(url_for("campaign", cid=chosen))
-        return redirect(url_for("upload", cid=chosen))
+            flash(signup_check(results["audience"]["phones"], start))
+        return redirect(url_for("upload", cid=chosen) if problems else url_for("campaign", cid=chosen))
     if request.method == "POST" and what == "signups":
         try:
             if mongo:

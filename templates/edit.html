@@ -2,9 +2,9 @@
 <form method="post" enctype="multipart/form-data" class="card"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <div class="grid"><label>Campaign name<input name="name" required value="{{ form.name or '' }}" placeholder="18 Nov (2.6K)"></label>
 <label>Sent date and time (IST)<input type="datetime-local" name="sent_at" required value="{{ form.sent_at or '' }}"></label></div>
-<h2>AiSensy campaign report</h2>
+<h2>AiSensy CSV files</h2>
 {% include "_csv_files.html" %}
-<details class="manual"><summary>Enter numbers by hand (optional)</summary><p class="muted">Only used for a list the report does not give. The report count always wins.</p>
+<details class="manual"><summary>Enter numbers by hand (optional)</summary><p class="muted">Only used when that CSV is not uploaded. The CSV count always wins.</p>
 <div class="grid">{% for f, label in [('audience','Total'),('sent','Sent'),('delivered','Delivered'),('read_count','Read'),('clicked','Clicked (people)'),('failed','Failed')] %}
 <label>{{ label }}<input inputmode="numeric" name="{{ f }}" value="{{ form.get(f) if form.get(f) is not none else '' }}"></label>{% endfor %}</div></details>
 <button class="btn">Save</button></form>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}<h1>Add CSV</h1>
-<section class="card"><h2>Campaign report (AiSensy)</h2>
+<section class="card"><h2>AiSensy CSV files</h2>
 {% if not camps %}<p>No campaign yet. <a href="{{ url_for('edit') }}">Add a campaign</a> first, then upload its files here.</p>
 {% else %}<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="what" value="lists">
 <label>Campaign<select name="cid" required>{% for c in camps %}<option value="{{ c.id }}"{{ ' selected' if c.id == chosen }}>{{ c.name }} &middot; sent {{ c.start|ist }} IST</option>{% endfor %}</select></label>

@@ -57,17 +57,16 @@ After changing `.env`, run `pm2 delete mrpscan-monitor && pm2 start ecosystem.se
 A plain `pm2 restart` keeps the old settings.
 
 ## Add CSV and the 30-day delete
-- **Add CSV** (menu): choose a campaign and drop **one** AiSensy campaign report CSV. The same box is on Add campaign.
-  Every list is worked out from that file:
-  - Total: every valid phone number. The phone column is found by itself, so other columns, `;` or tab
-    separated files, a missing header, `+91` or a leading `0` do not matter.
-  - A status column (`Status`, `Message Status` ...): Sent / Delivered / Read / Failed (and Clicked if used).
-    Read counts as Delivered and Sent; Delivered counts as Sent.
-  - Step columns, by name: `Sent At`, `Delivered At`, `Read At`, `Clicked` / `Button Clicked`, `Failure Reason` /
-    `Error`. A cell that is empty, `0`, `No`, `false` or `-` means "not reached".
-  - A list the file has no column for is shown as Not available, never as zero. A file with only numbers gives Total.
-  - After upload a message lists every count, the columns used, repeated or skipped rows, and status words it did
-    not understand. A new report replaces all lists of that campaign.
+- **Add CSV** (menu): choose a campaign and upload a **separate CSV for each list**: Total, Sent, Delivered,
+  Read, Clicked, Failed. The same boxes are on Add campaign. Drop all files on the drop box and they are matched by
+  file name (total or all, sent, delivered, read, clicked, failed), or choose each file in its own box.
+  - Each list is saved exactly as its file: every valid phone number in it, nothing worked out from other lists.
+    The phone column is found by itself, so other columns, `;` or tab separated files, a missing header, `+91`
+    or a leading `0` do not matter.
+  - A new file replaces only the same list of that campaign; the other lists stay. A list never uploaded shows
+    Not available, never zero.
+  - After upload a message gives each list's count, the column used, repeated or skipped rows, and how many numbers
+    are not in the Total list. A file with a problem is not saved and the message says why; the others are saved.
 - Excel files (.xlsx) are refused with a hint to save as "CSV UTF-8". Numbers that Excel turned into `9.19E+11`
   cannot be recovered; download the file from AiSensy again.
 - The signup file form is on the same page and shows only while `MONGO_URI` is empty. A file without a
