@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}<p><a href="{{ url_for('home') }}">&larr; All campaigns</a></p>
 {% macro dl(href, title) %}<a class="icon" href="{{ href }}" title="{{ title }}" aria-label="{{ title }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg></a>{% endmacro %}
 <div class="titlebar"><div><h1>{{ c.name }}</h1><small>Sent {{ c.start|ist }} IST</small></div>{{ dl(url_for('campaign_export', cid=c.id), 'Download all data (CSV)') }}</div>
-{% if session.role=='admin' %}<p><a href="{{ url_for('upload', cid=c.id) }}">Upload CSV files</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}">Edit</a></p>{% endif %}
+{% if session.role=='admin' %}<p><a href="{{ url_for('upload', cid=c.id) }}">Upload CSV files</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}">Edit or delete lists</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}#delete">Delete campaign</a></p>{% endif %}
 {% set metrics = [('Total','audience',c.audience),('Sent','sent',c.sent),('Delivered','delivered',c.delivered),('Read','read',c.read_count),('Clicked','clicked',c.clicked)] %}
 <section class="card usearch"><input type="search" id="us" class="find" placeholder="Search a number in this campaign" inputmode="numeric" autocomplete="off"><div id="usr"></div></section>
 <section class="card">

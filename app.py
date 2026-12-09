@@ -65,7 +65,11 @@ CREATE TABLE IF NOT EXISTS signup_saved(campaign_id INTEGER PRIMARY KEY, count I
 LIST_DAYS = 30
 LABELS = {"audience": "Total", "sent": "Sent", "delivered": "Delivered", "read": "Read", "clicked": "Clicked",
           "failed": "Failed"}
-app.jinja_env.globals.update(list_days=LIST_DAYS, labels=LABELS)
+LIST_HINTS = {"audience": "Everyone the campaign went to. Needed for Signup.", "sent": "Messages sent.",
+              "delivered": "Messages delivered to the phone.", "read": "Messages read.",
+              "clicked": "People who clicked the button or link.", "failed": "Messages that failed."}
+app.jinja_env.globals.update(list_days=LIST_DAYS, labels=LABELS, list_hints=LIST_HINTS,
+                             list_fields={k: FIELD_OF.get(k, k) for k in LISTS})
 _expired = {"at": 0, "lock": threading.Lock()}
 
 
@@ -135,6 +139,23 @@ def load_lists():
             "count": m["count"], "uploaded": uploaded, "expires": uploaded + timedelta(days=LIST_DAYS),
             "state": "ok" if m["kind"] in lists.get(m["campaign_id"], {}) else "removed"}
     return lists, info
+
+
+def list_status(cid):
+    """What each list of one campaign holds now: {kind: {"source": "csv", count, uploaded, state}} for a CSV
+    (state "removed" once its numbers were deleted after LIST_DAYS days), or {"source": "typed", count}."""
+    if not cid:
+        return {}
+    out = {}
+    for m in db().execute("""SELECT kind, count, uploaded, EXISTS(SELECT 1 FROM number n WHERE n.campaign_id=m.campaign_id
+                             AND n.kind=m.kind) AS has FROM list_meta m WHERE campaign_id=?""", (cid,)):
+        out[m["kind"]] = {"source": "csv", "count": m["count"], "uploaded": datetime.fromisoformat(m["uploaded"]),
+                          "state": "ok" if m["has"] else "removed"}
+    row = db().execute("SELECT * FROM campaign WHERE id=?", (cid,)).fetchone()
+    for kind in LISTS:
+        if kind not in out and row and row[FIELD_OF.get(kind, kind)] is not None:
+            out[kind] = {"source": "typed", "count": row[FIELD_OF.get(kind, kind)]}
+    return out
 
 
 @app.teardown_appcontext
@@ -629,7 +650,7 @@ def edit(cid=None):
     form["sent_at"] = sent_local
     if request.method == "POST":
         form.update(request.form)
-    return render_template("edit.html", form=form, cid=cid)
+    return render_template("edit.html", form=form, cid=cid, current=list_status(cid))
 
 
 @app.post("/campaign/<int:cid>/delete")
@@ -644,6 +665,25 @@ def delete(cid):
         con.execute("DELETE FROM campaign WHERE id=?", (cid,))
     flash("Campaign deleted.")
     return redirect(url_for("home"))
+
+
+@app.post("/campaign/<int:cid>/list/delete")
+@need("admin")
+def delete_list(cid):
+    """Delete one list of a campaign: its CSV numbers, its saved count and a typed count, so it shows Not available.
+    Deleting Total also drops the saved Signup count, which was worked out from it."""
+    kind = request.form.get("kind")
+    if kind not in LISTS or not db().execute("SELECT 1 FROM campaign WHERE id=?", (cid,)).fetchone():
+        abort(404)
+    with db() as con:
+        gone = con.execute("DELETE FROM number WHERE campaign_id=? AND kind=?", (cid, kind)).rowcount
+        con.execute("DELETE FROM list_meta WHERE campaign_id=? AND kind=?", (cid, kind))
+        con.execute(f"UPDATE campaign SET {FIELD_OF.get(kind, kind)}=NULL WHERE id=?", (cid,))
+        if kind == "audience":
+            con.execute("DELETE FROM signup_saved WHERE campaign_id=?", (cid,))
+    flash(f"{LABELS[kind]} list deleted" + (f" ({many(gone, 'number')})" if gone else "")
+          + f". {LABELS[kind]} now shows Not available" + (" and so does Signup" if kind == "audience" else "") + ".")
+    return redirect(url_for("upload", cid=cid) if request.form.get("back") == "upload" else url_for("edit", cid=cid))
 
 
 @app.route("/upload", methods=["GET", "POST"])
@@ -694,7 +734,7 @@ def upload():
         except ValueError as exc:
             flash(f"Signup file not loaded. {exc}")
         return redirect(url_for("upload", cid=chosen))
-    return render_template("upload.html", camps=camps, chosen=chosen, mongo=mongo)
+    return render_template("upload.html", camps=camps, chosen=chosen, mongo=mongo, current=list_status(chosen))
 
 
 @app.get("/signups")
