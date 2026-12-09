@@ -1,6 +1,6 @@
 # MRPscan Campaign Monitor
 
-Admin feeds campaign numbers and AiSensy CSVs. Signups come from MongoDB (read only). Founder logs in as viewer.
+Admin feeds campaign numbers and AiSensy CSVs. Register (accounts) comes from MongoDB (read only). Founder logs in as viewer.
 
 ## Run on your own computer (test)
     pip install -r requirements.txt
@@ -33,7 +33,7 @@ This is for this computer only. On the server use Docker or the server pm2 confi
 - Mount a persistent disk at /data, or campaign data is lost on redeploy. Back it up.
 - Set the variables from .env.example as server secrets. Do not commit them.
 - Keep one worker (login rate limit and cache are in memory).
-- Add the server's public IP to MongoDB Atlas Network Access, or every Signup shows "Not available".
+- Add the server's public IP to MongoDB Atlas Network Access, or every Register shows "Not available".
 
 ### Deploy with pm2 instead of Docker (Linux server behind nginx + HTTPS)
 Use `ecosystem.server.config.js`, not `ecosystem.config.js` (that one is for Windows) or `run_local.py`.
@@ -65,14 +65,17 @@ A plain `pm2 restart` keeps the old settings.
     or a leading `0` do not matter.
   - A new file replaces only the same list of that campaign; the other lists stay. A list never uploaded shows
     Not available, never zero.
-  - After upload a message gives each list's count, the column used, repeated or skipped rows, and how many numbers
-    are not in the Total list. A file with a problem is not saved and the message says why; the others are saved.
+  - After upload one short message gives each saved list's count. A file with a problem is not saved and the
+    message says why; the others are saved.
+  - Each saved list has a Delete button (Edit and Add CSV). It removes the list and a typed count, so it shows
+    Not available. Deleting Total also clears the saved Register count. The whole campaign is deleted at the
+    bottom of Edit (tick the box, then Delete campaign).
 - Excel files (.xlsx) are refused with a hint to save as "CSV UTF-8". Numbers that Excel turned into `9.19E+11`
   cannot be recovered; download the file from AiSensy again.
-- The signup file form is on the same page and shows only while `MONGO_URI` is empty. A file without a
+- The Register file form (a business_users export) is on the same page and shows only while `MONGO_URI` is empty. A file without a
   `createdAt` column is refused with a message (it is probably an AiSensy list).
-- Number lists and the signup file are deleted 30 days after upload. A new upload of the same list starts its
-  30 days again. Each list's count and upload time, and the last Signup count, stay, so the page numbers stay;
+- Number lists and the Register file are deleted 30 days after upload. A new upload of the same list starts its
+  30 days again. Each list's count and upload time, and the last Register count, stay, so the page numbers stay;
   the page then says "List deleted after 30 days". Lists from before this version get their 30 days from the
   first start of this version.
 - nginx refuses uploads over 1 MB unless the monitor's server block has `client_max_body_size 16m;`.
@@ -88,13 +91,20 @@ Create a read-only **view** with only the needed fields, and a custom role with 
 Then set MONGO_COLLECTION=campaign_signups. Creating the view adds a definition in the database but copies
 and changes no data. The server's IP also needs to be on the Atlas network access list.
 
+## Names and downloads
+- **Names** (menu, or Rename on a campaign): rename Total, Sent, Delivered, Read, Clicked, Failed, Register and
+  All registrations. The new names show on every page and in the CSV downloads. An empty box goes back to the
+  default name. Signup is called Register by default.
+- Every list on a campaign page has a download button: the number lists (with a Register column and the business
+  name for numbers that have an account), Register and All registrations (with Business, Name, Number, GST,
+  time), Compare, and the whole campaign at the top.
+
 ## How numbers are calculated
-- Signup (campaign list): every number of the uploaded Total list (last 10 digits) that has an account in
+- Register (campaign list): every number of the uploaded Total list (last 10 digits) that has an account in
   MongoDB, whenever the account was made. A number with more than one account is counted once (its first
-  account). Each signup shows its details and whether the account was made after the send time; the page also
-  gives that "after send" count. Right after an upload a message says how many numbers of the file have an account.
-- Insights (time to sign up) counts only the accounts made after the send time.
-- All signups in period: every account made from this campaign's send time until the next campaign's send time,
+  account). Each row shows the details and whether the account was made after the send time.
+- Insights (time after send) counts only the accounts made after the send time.
+- All registrations: every account made from this campaign's send time until the next campaign's send time,
   from the list or not.
 - Downloads: typed store totals from all sources.
 - Blank means "Not available". It is never turned into zero.

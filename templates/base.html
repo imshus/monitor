@@ -7,7 +7,7 @@
 {% if session.role %}<input type="checkbox" id="menu" hidden><label for="menu" class="shade"></label>
 <aside class="drawer"><label for="menu" class="close" aria-label="Close">&times;</label>
 <a href="{{ url_for('insights') }}">Insights</a>
-{% if session.role=='admin' %}<a href="{{ url_for('edit') }}">Add campaign</a><a href="{{ url_for('upload') }}">Add CSV</a>{% endif %}
+{% if session.role=='admin' %}<a href="{{ url_for('edit') }}">Add campaign</a><a href="{{ url_for('upload') }}">Add CSV</a><a href="{{ url_for('names_page') }}">Names</a>{% endif %}
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>Logout</button></form></aside>{% endif %}
 <main>{% for m in get_flashed_messages() %}<p class="flash">{{ m }}</p>{% endfor %}{% block body %}{% endblock %}</main><script>(()=>{const b=document.getElementById('theme'),h=document.documentElement;if(!b)return;
 const show=()=>{const d=h.dataset.theme==='dark';b.textContent=d?'☀':'☾';b.title=d?'Light theme':'Dark theme';b.setAttribute('aria-label',b.title)};show();

@@ -13,9 +13,9 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;bor
 .scroll{overflow-x:auto}.hero{color:var(--red);font-weight:700}
 label{display:block;margin-bottom:12px;font-weight:500}input:not([type=checkbox]),label>select{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font:inherit}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 16px}.check input{margin-right:8px}
-.row{display:grid;grid-template-columns:170px 1fr 110px 56px;gap:10px;align-items:center;margin:8px 0}.row b{text-align:right}
+.row{display:grid;grid-template-columns:170px 1fr 110px 56px 30px;gap:10px;align-items:center;margin:8px 0}.row b{text-align:right}
 .track{background:var(--line);border-radius:999px;height:10px;overflow:hidden}.track i{display:block;height:100%;background:var(--red)}
-@media(max-width:700px){main{padding:12px}.row{grid-template-columns:1fr auto auto}.row .track{grid-column:1/-1;order:4}
+@media(max-width:700px){main{padding:12px}.row{grid-template-columns:1fr auto auto auto}.row .track{grid-column:1/-1;order:4}
 .stack thead{display:none}.stack tr{display:block;border-bottom:2px solid var(--line);padding:8px 0}
 .stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0;text-align:right;overflow-wrap:anywhere}.stack td::before{content:attr(data-l);color:var(--muted);text-align:left}.stack td small{display:inline}}
 /* simple header + side drawer */
@@ -69,3 +69,4 @@ header{justify-content:space-between}
 @media(max-width:700px){.lhead{display:none}.lrow,.lists.hand .lrow{grid-template-columns:1fr;gap:8px}.cap{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}}
 .del{margin-top:6px;padding:4px 12px;border:1px solid var(--red);border-radius:999px;background:transparent;color:var(--dark);font:600 12px Inter,system-ui,sans-serif;cursor:pointer}
 .del:hover{background:var(--red);color:#fff}.danger{border-color:var(--red)}.danger h2{color:var(--dark)}
+.icon.sm{width:30px;height:30px}.icon.sm svg{width:14px;height:14px}.kv.hero b{margin-left:auto}.kv .icon{margin-left:10px}

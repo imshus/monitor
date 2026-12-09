@@ -1,14 +1,10 @@
 {% extends "base.html" %}{% block body %}<h1>{{ 'Edit campaign' if cid else 'New campaign' }}</h1>
 <form method="post" enctype="multipart/form-data" class="card"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<div class="grid"><label>Campaign name<input name="name" required value="{{ form.name or '' }}" placeholder="18 Nov (2.6K)"></label>
+<div class="grid"><label>Campaign name<input name="name" required value="{{ form.name or '' }}"></label>
 <label>Sent date and time (IST)<input type="datetime-local" name="sent_at" required value="{{ form.sent_at or '' }}"></label></div>
-<h2>Total, Sent, Delivered, Read, Clicked, Failed</h2>
 {% with manual=true, del_form=('dellist' if cid else none) %}{% include "_csv_files.html" %}{% endwith %}
 <button class="btn">Save</button></form>
 {% if cid %}<form id="dellist" method="post" action="{{ url_for('delete_list', cid=cid) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"></form>
 <form method="post" action="{{ url_for('delete', cid=cid) }}" class="card danger" id="delete"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
-<h2>Delete this campaign</h2>
-<p class="muted">Removes <b>{{ form.name }}</b> with all its lists (Total, Sent, Delivered, Read, Clicked, Failed), typed counts and the saved
-Signup count. This cannot be undone. Accounts in MongoDB are not touched. To remove only one list, use its Delete button above.</p>
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> Yes, permanently delete this campaign</label>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> Yes, delete this campaign</label>
 <button class="btn">Delete campaign</button></form>{% endif %}{% endblock %}

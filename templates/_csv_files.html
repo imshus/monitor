@@ -1,20 +1,16 @@
-<div class="dropzone" id="dz"><b>Drag &amp; drop all CSV files here</b><span class="muted">or tap to choose. Each file goes to its row by name: total (or all), sent, delivered, read, clicked, failed.</span>
+<div class="dropzone" id="dz"><b>Drag &amp; drop CSV files</b><span class="muted">or tap to choose</span>
 <input type="file" id="dzpick" accept=".csv,text/csv" multiple style="display:none"></div>
 <p class="muted" id="dzmsg"></p>
 <div class="lists{{ ' hand' if manual }}">
-<div class="lhead"><span>List</span><span>CSV file</span>{% if manual %}<span>Or type the count</span>{% endif %}</div>
+<div class="lhead"><span>List</span><span>CSV file</span>{% if manual %}<span>Count</span>{% endif %}</div>
 {% for k, label in labels.items() %}{% set cur = current.get(k) if current else none %}
 <div class="lrow"><div class="lname"><b>{{ label }}</b>
-<small>{% if cur and cur.source == 'csv' %}Now: {{ cur.count|n }} from CSV, uploaded {{ cur.uploaded|ist }}{% if cur.state == 'removed' %} (numbers deleted after {{ list_days }} days, count kept){% endif %}{% elif cur %}Now: {{ cur.count|n }}, typed by hand{% else %}{{ list_hints[k] }}{% endif %}</small>
-{% if cur and del_form %}<button type="submit" class="del" form="{{ del_form }}" name="kind" value="{{ k }}" onclick="return confirm('Delete the {{ label }} list of this campaign?{{ ' Signup will show Not available too.' if k == 'audience' }} This cannot be undone.')">Delete {{ label }}</button>{% endif %}</div>
-<label class="slot" data-k="{{ k }}"><span class="cap">{{ label }} CSV file</span><input type="file" name="file_{{ k }}" accept=".csv,text/csv" aria-label="{{ label }} CSV file"><small class="got"></small></label>
-{% if manual %}<label class="count"><span class="cap">Or type the {{ label }} count</span><input inputmode="numeric" name="{{ list_fields[k] }}" aria-label="{{ label }} count" placeholder="e.g. 2,600" value="{{ form.get(list_fields[k]) if form and form.get(list_fields[k]) is not none else '' }}"></label>{% endif %}
+{% if cur %}<small>{{ cur.count|n }}{% if cur.source == 'csv' %} &middot; {{ cur.uploaded|ist }}{% endif %}</small>{% endif %}
+{% if cur and del_form %}<button type="submit" class="del" form="{{ del_form }}" name="kind" value="{{ k }}" onclick="return confirm('Delete {{ label }}?')">Delete</button>{% endif %}</div>
+<label class="slot" data-k="{{ k }}"><span class="cap">{{ label }} CSV</span><input type="file" name="file_{{ k }}" accept=".csv,text/csv" aria-label="{{ label }} CSV file"><small class="got"></small></label>
+{% if manual %}<label class="count"><span class="cap">{{ label }} count</span><input inputmode="numeric" name="{{ list_fields[k] }}" aria-label="{{ label }} count" value="{{ form.get(list_fields[k]) if form and form.get(list_fields[k]) is not none else '' }}"></label>{% endif %}
 </div>{% endfor %}
 </div>
-<p class="muted">Fill any row you have, leave the others empty. Each CSV is saved exactly as it is: every valid phone number in it
-(the phone column is found by itself). A new file replaces only that list; the other lists stay.{% if manual %} A typed count is used only
-when that list has no CSV; the CSV count always wins.{% endif %} The Total CSV is needed to find signups.
-Phone numbers are deleted {{ list_days }} days after upload; the counts stay.</p>
 <script>
 (()=>{const dz=document.getElementById('dz'),pick=document.getElementById('dzpick'),msg=document.getElementById('dzmsg');
 const keys=[['audience',/total|audience|all/i],['delivered',/deliver/i],['failed',/fail/i],['clicked',/click/i],['read',/read/i],['sent',/sent/i]];
@@ -22,10 +18,9 @@ const slot=k=>document.querySelector(`.slot[data-k="${k}"]`);
 const show=s=>{const f=s.querySelector('input').files[0];s.querySelector('.got').textContent=f?'✓ '+f.name:'';s.classList.toggle('ok',!!f)};
 const put=(k,f)=>{const dt=new DataTransfer();dt.items.add(f);const s=slot(k);s.querySelector('input').files=dt.files;show(s)};
 const take=files=>{const miss=[];for(const f of files){
- if(/\.xlsx?$/i.test(f.name)){miss.push(f.name+' (Excel file: save it as CSV UTF-8 first)');continue}
- if(!/\.csv$/i.test(f.name)){miss.push(f.name+' (not CSV)');continue}
+ if(!/\.csv$/i.test(f.name)){miss.push(f.name);continue}
  const m=keys.find(([,re])=>re.test(f.name));m?put(m[0],f):miss.push(f.name)}
- msg.textContent=miss.length?'Could not match: '+miss.join(', ')+'. Choose these in the right row below.':'All files matched. Check the rows below, then save.'};
+ msg.textContent=miss.length?'Not matched: '+miss.join(', '):''};
 dz.onclick=()=>pick.click();pick.onchange=()=>take(pick.files);
 ['dragenter','dragover'].forEach(e=>dz.addEventListener(e,ev=>{ev.preventDefault();dz.classList.add('over')}));
 ['dragleave','drop'].forEach(e=>dz.addEventListener(e,()=>dz.classList.remove('over')));

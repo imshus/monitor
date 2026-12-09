@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<h1>Names</h1>
+<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<div class="grid">{% for k, d in defaults.items() %}<label>{{ d }}<input name="{{ k }}" value="{{ names[k] }}" placeholder="{{ d }}" maxlength="40"></label>{% endfor %}</div>
+<button class="btn">Save</button></form>{% endblock %}

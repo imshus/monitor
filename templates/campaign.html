@@ -1,43 +1,35 @@
-{% extends "base.html" %}{% block body %}<p><a href="{{ url_for('home') }}">&larr; All campaigns</a></p>
-{% macro dl(href, title) %}<a class="icon" href="{{ href }}" title="{{ title }}" aria-label="{{ title }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg></a>{% endmacro %}
-<div class="titlebar"><div><h1>{{ c.name }}</h1><small>Sent {{ c.start|ist }} IST</small></div>{{ dl(url_for('campaign_export', cid=c.id), 'Download all data (CSV)') }}</div>
-{% if session.role=='admin' %}<p><a href="{{ url_for('upload', cid=c.id) }}">Upload CSV files</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}">Edit or delete lists</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}#delete">Delete campaign</a></p>{% endif %}
-{% set metrics = [('Total','audience',c.audience),('Sent','sent',c.sent),('Delivered','delivered',c.delivered),('Read','read',c.read_count),('Clicked','clicked',c.clicked)] %}
-<section class="card usearch"><input type="search" id="us" class="find" placeholder="Search a number in this campaign" inputmode="numeric" autocomplete="off"><div id="usr"></div></section>
+{% extends "base.html" %}{% block body %}{% from "_dl.html" import dl %}<p><a href="{{ url_for('home') }}">&larr; All campaigns</a></p>
+<div class="titlebar"><div><h1>{{ c.name }}</h1><small>{{ c.start|ist }} IST</small></div>{{ dl(url_for('campaign_export', cid=c.id), 'Download all') }}</div>
+{% if session.role=='admin' %}<p><a href="{{ url_for('upload', cid=c.id) }}">Upload CSV</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}">Edit</a> &middot; <a href="{{ url_for('names_page') }}">Rename</a> &middot; <a href="{{ url_for('edit', cid=c.id) }}#delete">Delete</a></p>{% endif %}
+<section class="card usearch"><input type="search" id="us" class="find" placeholder="Search number" inputmode="numeric" autocomplete="off"><div id="usr"></div></section>
 <section class="card">
-{% for label, kind, v in metrics %}<details class="drop"><summary class="row"><span>{{ label }}</span><div class="track">{% if v is not none and c.audience %}<i style="width:{{ [v*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ v|n }}</b><small>{{ v|pct(c.audience) }}</small></summary>
-{% set li = c.list_info.get(kind) %}
-{% if c.lists.get(kind) %}{% if li %}<p class="muted">Uploaded {{ li.uploaded|ist }} IST. Deleted automatically on {{ li.expires|ist }} IST; the count stays.</p>{% endif %}
-<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
+{% for kind in ['audience', 'sent', 'delivered', 'read', 'clicked'] %}{% set v = c[list_fields[kind]] %}
+<details class="drop"><summary class="row"><span>{{ names[kind] }}</span><div class="track">{% if v is not none and c.audience %}<i style="width:{{ [v*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ v|n }}</b><small>{{ v|pct(c.audience) }}</small>{% if c.lists.get(kind) %}{{ dl(url_for('list_export', cid=c.id, kind=kind), 'Download ' ~ names[kind], 'sm') }}{% else %}<i></i>{% endif %}</summary>
+{% if c.lists.get(kind) %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th></tr></thead><tbody>
 {% for p in c.lists[kind] %}<tr><td>{{ loop.index }}</td><td>{{ p }}</td></tr>{% endfor %}</tbody></table></div>
-{% elif li %}<p class="muted">List deleted after {{ list_days }} days (uploaded {{ li.uploaded|ist }} IST). The count is kept.</p>
-{% else %}<p class="muted">No list uploaded for {{ label }}.</p>{% endif %}</details>{% endfor %}
-<details class="drop"><summary class="row hero"><span>Signup</span><div class="track">{% if c.signup is not none and c.audience %}<i style="width:{{ [c.signup*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ c.signup|n }}</b><small>{{ c.signup|pct(c.audience) }}</small></summary>
-{% if c.signup is none %}<p class="muted">Not available. Needs signup data and the total list.</p>
-{% elif c.signup_saved_at %}<p class="muted">Names not available ({{ c.no_total|lower }}). This is the last count, saved {{ c.signup_saved_at|ist }} IST.</p>
-{% elif not c.signup_list %}<p class="muted">None of the {{ c.audience|n }} numbers in the Total list has an account in MongoDB yet.</p>{% else %}
-<p class="muted">Numbers from the Total list that have an account in MongoDB, whenever it was made. {{ c.signup_after|n }} of them signed up after the send time ({{ c.start|ist }} IST).</p>
-<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th><th>After send</th></tr></thead><tbody>
+{% elif c.list_info.get(kind) %}<p class="muted">List deleted after {{ list_days }} days.</p>
+{% else %}<p class="muted">Not available</p>{% endif %}</details>{% endfor %}
+{% set live = c.signup is not none and not c.signup_saved_at %}
+<details class="drop"><summary class="row hero"><span>{{ names.signup }}</span><div class="track">{% if c.signup is not none and c.audience %}<i style="width:{{ [c.signup*100/c.audience,100]|min }}%"></i>{% endif %}</div><b>{{ c.signup|n }}</b><small>{{ c.signup|pct(c.audience) }}</small>{% if live and c.signup_list %}{{ dl(url_for('list_export', cid=c.id, kind='signup'), 'Download ' ~ names.signup, 'sm') }}{% else %}<i></i>{% endif %}</summary>
+{% if c.signup is none %}<p class="muted">Not available</p>
+{% elif c.signup_saved_at %}<p class="muted">Last count, saved {{ c.signup_saved_at|ist }}</p>
+{% elif not c.signup_list %}<p class="muted">None yet</p>{% else %}
+<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Time (IST)</th><th>After send</th></tr></thead><tbody>
 {% for s in c.signup_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ 'Yes' if s.after_send else 'No' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
-<details class="drop"><summary class="row"><span>All signups in period</span><div class="track"></div><b>{{ c.signup_all|n }}</b><small></small></summary>
-{% if c.signup_all is none %}<p class="muted">Not available. Needs signup data.</p>{% else %}
-<p class="muted">Everyone who created an account from {{ c.start|ist }} to {{ c.end|ist if c.end else 'now' }} IST, from this campaign's list or not.{% if c.partial_till %} Signup data only till {{ c.partial_till|ist }} IST.{% endif %}</p>
-{% if not c.signup_all_list %}<p class="muted">No signups in this period.</p>{% else %}
-<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Signed up (IST)</th><th>In Total list</th></tr></thead><tbody>
-{% for s in c.signup_all_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ c.no_total if s.in_list is none else ('Yes' if s.in_list else 'No') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}</details>
-<p class="muted">% of total. Tap a row to see the list.</p></section>
+<details class="drop"><summary class="row"><span>{{ names.signup_all }}</span><div class="track"></div><b>{{ c.signup_all|n }}</b><small></small>{% if c.signup_all_list %}{{ dl(url_for('list_export', cid=c.id, kind='signup_all'), 'Download ' ~ names.signup_all, 'sm') }}{% else %}<i></i>{% endif %}</summary>
+{% if c.partial_till %}<p class="muted">Data till {{ c.partial_till|ist }}</p>{% endif %}
+{% if c.signup_all is none %}<p class="muted">Not available</p>{% elif not c.signup_all_list %}<p class="muted">None yet</p>{% else %}
+<div class="sheet"><table><thead><tr><th>#</th><th>Business</th><th>Name</th><th>Number</th><th>GST</th><th>Time (IST)</th><th>In {{ names.audience }}</th></tr></thead><tbody>
+{% for s in c.signup_all_list %}<tr><td>{{ loop.index }}</td><td>{{ s.business }}</td><td>{{ s.person }}</td><td><a href="tel:+91{{ s.phone }}">{{ s.phone }}</a></td><td>{{ s.gst }}</td><td>{{ s.created|ist }}</td><td>{{ '' if s.in_list is none else ('Yes' if s.in_list else 'No') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
+</section>
 
 <section class="card" id="compare"><h2>Compare</h2>
 <form method="get" action="#compare" class="calc">
 <select name="a" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==a }}>{{ l }}</option>{% endfor %}</select><span>&minus;</span>
 <select name="b" onchange="this.form.submit()">{% for k, l in choices.items() %}<option value="{{ k }}"{{ ' selected' if k==b }}>{{ l }}</option>{% endfor %}</select>
-<span>=</span><b>{{ cmp.count|n }}</b><noscript><button class="ghost">Go</button></noscript></form>
-{% if cmp.rows is none %}<p class="muted">{% if cmp.count is none %}Not available: {{ choices[a] if cmp.na is none else choices[b] }} has no count yet.
-{% else %}Estimate only: {{ choices[a] }} count {{ cmp.na|n }} minus {{ choices[b] }} count {{ cmp.nb|n }}.{% endif %}
-The number list of one of these is not available (not uploaded, or deleted {{ list_days }} days after upload), so the numbers cannot be compared one by one.</p>
-{% else %}<p class="muted">{{ choices[a] }} {{ cmp.na|n }} &middot; {{ choices[b] }} {{ cmp.nb|n }} &middot; in both {{ cmp.both|n }} &middot; only in {{ choices[a] }} {{ cmp.count|n }}{% if cmp.only_b %} &middot; only in {{ choices[b] }} {{ cmp.only_b|n }}{% endif %}. Compared number by number.</p>
-<div class="sheethead"><span class="muted">{{ cmp.rows|length }} numbers in {{ choices[a] }} but not in {{ choices[b] }}</span>
-{% if cmp.rows %}{{ dl(url_for('compare_export', cid=c.id, a=a, b=b), 'Download this list (CSV)') }}{% endif %}</div>
+<span>=</span><b>{{ cmp.count|n }}</b>{% if cmp.rows %}{{ dl(url_for('compare_export', cid=c.id, a=a, b=b), 'Download', 'sm') }}{% endif %}<noscript><button class="ghost">Go</button></noscript></form>
+{% if cmp.rows is none %}{% if cmp.count is not none %}<p class="muted">Estimate</p>{% endif %}
+{% else %}<p class="muted">In both {{ cmp.both|n }} &middot; only in {{ choices[a] }} {{ cmp.count|n }} &middot; only in {{ choices[b] }} {{ cmp.only_b|n }}</p>
 {% if cmp.rows %}<div class="sheet"><table><thead><tr><th>#</th><th>Number</th><th>Business</th><th>Name</th><th>Also in</th></tr></thead><tbody>
 {% for r in cmp.rows %}<tr><td>{{ loop.index }}</td><td>{{ r.phone }}</td><td>{{ r.business }}</td><td>{{ r.person }}</td><td>{{ r.also }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endif %}
 </section><script>document.querySelectorAll('.sheet').forEach(sh=>{const rows=[...sh.querySelectorAll('tbody tr')];if(rows.length<2)return;
@@ -47,8 +39,8 @@ box.oninput=()=>{const q=box.value.replace(/\D/g,'');let n=0;rows.forEach(r=>{co
 <script>(()=>{const lists=[];document.querySelectorAll('section.card:not(#compare):not(.usearch) details.drop').forEach(d=>{const name=d.querySelector('summary span').textContent.trim();
 const set=new Set();d.querySelectorAll('tbody td').forEach(td=>{const t=td.textContent.trim();if(/^\d{10}$/.test(t))set.add(t)});lists.push([name,set])});
 const all=new Set();lists.forEach(([,s])=>s.forEach(p=>all.add(p)));const box=document.getElementById('us'),out=document.getElementById('usr');
-box.oninput=()=>{const q=box.value.replace(/\D/g,'');out.innerHTML='';if(q.length<3){if(q)out.textContent='Type at least 3 digits';return}
-const hits=[...all].filter(p=>p.includes(q));const head=document.createElement('small');head.className='muted';head.textContent=hits.length?hits.length+' found'+(hits.length>20?', showing 20':''):'Not in any list of this campaign';out.append(head);
+box.oninput=()=>{const q=box.value.replace(/\D/g,'');out.innerHTML='';if(q.length<3)return;
+const hits=[...all].filter(p=>p.includes(q));const head=document.createElement('small');head.className='muted';head.textContent=hits.length?hits.length+' found':'Not found';out.append(head);
 hits.slice(0,20).forEach(p=>{const row=document.createElement('div');row.className='hit';const b=document.createElement('b');b.textContent=p;row.append(b);
 lists.forEach(([n,s])=>{const c=document.createElement('span');c.className='chip'+(s.has(p)?' yes':'');c.textContent=(s.has(p)?'✓ ':'✗ ')+n;row.append(c)});out.append(row)})}})();</script>
 {% endblock %}
